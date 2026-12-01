@@ -191,6 +191,10 @@ fn agent_setup_upgrades_an_existing_project_and_preserves_owner_instructions() {
     assert_eq!(r.get("CLAUDE.md"), claude);
     assert_eq!(r.get(".be4fter/blueprint.json"), plan);
     assert!(r.cli(&["context"], 0).contains("R001"));
+    fs::remove_file(r.file(skill)).unwrap();
+    fs::create_dir(r.file(skill)).unwrap();
+    assert!(r.cli(&args, 2).contains("expected a file"));
+    assert!(r.file(skill).is_dir());
 }
 
 #[test]

@@ -146,7 +146,9 @@ fn seed(name: &str, data: &impl Serialize) -> Result<()> {
 fn seed_file(path: &str, bytes: &[u8]) -> Result<()> {
     let path = Path::new(path);
     ordinary_path(path)?;
-    if !path.try_exists()? {
+    if path.try_exists()? {
+        ensure!(path.is_file(), "expected a file at {}", path.display());
+    } else {
         atomic(path, bytes)?;
     }
     Ok(())
@@ -245,7 +247,7 @@ fn append_section(path: &Path, markers: &[&str], section: &str) -> Result<()> {
     } else {
         String::new()
     };
-    if !text.lines().any(|line| markers.contains(&line.trim())) {
+    if !text.lines().any(|line| markers.contains(&line)) {
         if !text.is_empty() {
             text.push_str("\n\n");
         }
