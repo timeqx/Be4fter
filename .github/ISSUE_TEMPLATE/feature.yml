@@ -1,0 +1,15 @@
+name: Feature request
+description: Describe a workflow that Be4fter could support better.
+body:
+  - type: textarea
+    id: workflow
+    attributes:
+      label: What are you trying to do?
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: What would a successful result look like?
+    validations:
+      required: true

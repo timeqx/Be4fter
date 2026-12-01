@@ -90,7 +90,61 @@ fn id_ok(id: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
 }
 
+fn next_id<'a>(prefix: char, ids: impl Iterator<Item = &'a String>) -> Result<String> {
+    let last = ids
+        .filter_map(|id| id.strip_prefix(prefix)?.parse::<u64>().ok())
+        .max()
+        .unwrap_or(0);
+    let number = last
+        .checked_add(1)
+        .ok_or_else(|| anyhow::anyhow!("no {prefix} IDs remain"))?;
+    Ok(format!("{prefix}{number:03}"))
+}
+
 impl Project {
+    pub fn add_requirement(&mut self, criterion: &str) -> Result<()> {
+        ensure!(
+            !criterion.trim().is_empty(),
+            "supply an observable requirement"
+        );
+        let id = next_id('R', self.plan.requirements.iter().map(|r| &r.id))?;
+        if self.plan.goal.is_empty() {
+            self.plan.goal = criterion.into();
+        }
+        self.plan.requirements.push(Requirement {
+            id: id.clone(),
+            title: criterion.into(),
+            criterion: criterion.into(),
+            checks: vec![],
+            inputs: vec![],
+        });
+        crate::storage::write("blueprint.json", &self.plan)?;
+        println!("Added {id} to the draft. Review with be4fter plan.");
+        Ok(())
+    }
+
+    pub fn add_task(&mut self, title: &str, requirement: Option<&str>) -> Result<()> {
+        ensure!(!title.trim().is_empty(), "supply a task title");
+        let req = match (requirement, self.plan.requirements.as_slice()) {
+            (Some(id), reqs) => reqs
+                .iter()
+                .find(|r| r.id == id)
+                .ok_or_else(|| anyhow::anyhow!("unknown requirement {id}"))?,
+            (None, [only]) => only,
+            (None, []) => anyhow::bail!("add a requirement first"),
+            _ => anyhow::bail!("choose a requirement with --requirement ID"),
+        };
+        let id = next_id('T', self.tasks.iter().map(|t| &t.id))?;
+        self.tasks.push(Task {
+            id: id.clone(),
+            title: title.into(),
+            requirements: vec![req.id.clone()],
+            status: Phase::Pending,
+        });
+        crate::storage::write("tasks.json", &self.tasks)?;
+        println!("Added {id} for {}.", req.id);
+        Ok(())
+    }
     pub fn load() -> Result<Self> {
         use crate::storage::read;
         let s = Self {
@@ -213,6 +267,6 @@ impl Project {
             .iter()
             .filter(|t| t.status == Phase::Done)
             .count();
-        (done, n, if n == 0 { 0 } else { (done * 100 + n / 2) / n })
+        (done, n, (done * 100 + n / 2).checked_div(n).unwrap_or(0))
     }
 }

@@ -6,10 +6,10 @@ use std::{
 };
 use tempfile::{TempDir, tempdir};
 
-struct Repo(TempDir);
+struct Repo(TempDir, TempDir);
 impl Repo {
     fn new(git: bool) -> Self {
-        let repo = Self(tempdir().unwrap());
+        let repo = Self(tempdir().unwrap(), tempdir().unwrap());
         if git {
             repo.git(&["init", "-q"]);
         }
@@ -27,17 +27,27 @@ impl Repo {
     fn get(&self, name: &str) -> Vec<u8> {
         fs::read(self.file(name)).unwrap()
     }
-    fn cmd(&self, name: &str, args: &[&str]) -> Output {
-        Command::new(name)
-            .args(args)
+    fn command(&self, name: &str, args: &[&str]) -> Command {
+        let mut cmd = Command::new(name);
+        cmd.args(args)
             .current_dir(self.path())
+            .env(
+                if cfg!(windows) {
+                    "LOCALAPPDATA"
+                } else {
+                    "XDG_STATE_HOME"
+                },
+                self.1.path().canonicalize().unwrap(),
+            )
             .env("GIT_CONFIG_GLOBAL", self.file(".missing-gitconfig"))
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .env_remove("GIT_DIR")
             .env_remove("GIT_WORK_TREE")
-            .env_remove("GIT_INDEX_FILE")
-            .output()
-            .unwrap()
+            .env_remove("GIT_INDEX_FILE");
+        cmd
+    }
+    fn cmd(&self, name: &str, args: &[&str]) -> Output {
+        self.command(name, args).output().unwrap()
     }
     fn cli(&self, args: &[&str], code: i32) -> String {
         let out = self.cmd(env!("CARGO_BIN_EXE_be4fter"), args);
@@ -336,4 +346,173 @@ fn linked_worktrees_have_separate_checkpoint_sequences() {
     assert!(!other.cli(&["history"], 0).contains("cp-002"));
     other.cli(&["checkpoint", "Only in second worktree"], 0);
     assert!(!r.cli(&["history"], 0).contains("Only in second worktree"));
+}
+
+#[test]
+fn cloned_scope_requires_local_approval_before_running_checks() {
+    let original = Repo::new(true);
+    original.init();
+    let mut plan = original.plan();
+    plan["requirements"][0]["checks"] = json!([[env!("CARGO_BIN_EXE_be4fter"), "--version"]]);
+    original.set_plan(&plan);
+    original.cli(&["approve", "Reviewed command"], 0);
+    original.cli(&["before", "T001"], 0);
+    original.git(&["add", "."]);
+    original.git(&[
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=test@example.invalid",
+        "commit",
+        "-qm",
+        "plan",
+    ]);
+    let clone = Repo::new(false);
+    clone.git(&[
+        "clone",
+        "--quiet",
+        "--",
+        original.path().to_str().unwrap(),
+        ".",
+    ]);
+    clone.init();
+    for args in [&["check"][..], &["after", "T001"][..]] {
+        let out = clone.cli(args, 2);
+        assert!(out.contains("local approval") && !out.contains("Running ["));
+    }
+    let approvals = clone.get(".be4fter/approvals.json");
+    clone.cli(&["approve", "Reviewed this checkout"], 0);
+    assert_eq!(approvals, clone.get(".be4fter/approvals.json"));
+    assert!(clone.cli(&["after", "T001"], 0).contains("Running ["));
+    clone.cli(&["check"], 0);
+}
+
+#[test]
+fn add_commands_seed_and_link_without_discarding_an_approved_scope() {
+    let r = Repo::new(false);
+    r.cli(&["init"], 0);
+    assert!(r.cli(&["status"], 0).contains("0/0 (0%)"));
+    r.cli(&["task", "add", "No requirement yet"], 2);
+    r.cli(&["requirement", "add", "Users can sign in"], 0);
+    r.cli(&["task", "add", "Implement sign-in"], 0);
+    r.cli(&["approve", "Reviewed sign-in"], 0);
+    let approved = r.get(".be4fter/approvals.json");
+    r.cli(&["requirement", "add", "Users can sign out"], 0);
+    let saved_tasks = r.get(".be4fter/tasks.json");
+    r.cli(&["task", "add", "Implement sign-out"], 2);
+    r.cli(
+        &["task", "add", "Implement sign-out", "--requirement", "R999"],
+        2,
+    );
+    assert_eq!(saved_tasks, r.get(".be4fter/tasks.json"));
+    r.cli(
+        &["task", "add", "Implement sign-out", "--requirement", "R002"],
+        0,
+    );
+    assert!(r.cli(&["plan"], 0).contains("Previous approved blueprint"));
+    assert_eq!(approved, r.get(".be4fter/approvals.json"));
+    let tasks: Value = serde_json::from_slice(&r.get(".be4fter/tasks.json")).unwrap();
+    assert_eq!(tasks[1]["requirements"], json!(["R002"]));
+}
+
+#[test]
+fn checkpoint_batches_large_trees_without_collecting_credentials() {
+    let r = Repo::new(true);
+    fs::create_dir(r.file("src")).unwrap();
+    for i in 0..1024 {
+        r.put(
+            &format!("src/component-{i:04}.txt"),
+            format!("component {i}"),
+        );
+    }
+    for private in [
+        ".env.production",
+        ".npmrc",
+        "src/credentials.json",
+        "src/test.pem",
+        "src/id_ed25519",
+        "src/test.pfx",
+        "src/test.key",
+    ] {
+        r.put(private, "fixture only");
+        r.git(&["add", "-f", private]);
+    }
+    r.init();
+    let tree = String::from_utf8(r.git(&[
+        "ls-tree",
+        "-r",
+        "--name-only",
+        "refs/worktree/be4fter/cp-001",
+    ]))
+    .unwrap();
+    assert_eq!(
+        tree.lines()
+            .filter(|p| p.starts_with("src/component-"))
+            .count(),
+        1024
+    );
+    assert!(tree.lines().all(|p| p.starts_with("src/component-")
+        || p == "AGENTS.md"
+        || p == ".agents/skills/be4fter/SKILL.md"));
+}
+
+#[test]
+fn interrupted_restore_keeps_a_recovery_point_and_detects_external_edits() {
+    use std::{
+        io::{BufRead, BufReader},
+        process::Stdio,
+        time::{Duration, Instant},
+    };
+    let r = Repo::new(true);
+    for i in 0..40 {
+        r.put(&format!("part-{i:02}"), "initial");
+    }
+    r.init();
+    for i in 0..40 {
+        r.put(&format!("part-{i:02}"), "updated");
+    }
+    let start_restore = || {
+        let mut child = r
+            .command(
+                env!("CARGO_BIN_EXE_be4fter"),
+                &["restore", "cp-001", "--apply"],
+            )
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut lines = BufReader::new(child.stdout.take().unwrap());
+        let mut line = String::new();
+        loop {
+            line.clear();
+            assert!(
+                lines.read_line(&mut line).unwrap() > 0,
+                "restore stopped before its recovery point"
+            );
+            if line.contains("Before restoring cp-001") {
+                break;
+            }
+        }
+        (child, lines)
+    };
+    let (mut child, reader) = start_restore();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while r.get("part-00") != b"initial" {
+        assert!(Instant::now() < deadline, "first file was never restored");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    child.kill().unwrap();
+    child.wait().unwrap();
+    drop(reader);
+    assert_eq!(r.get("part-39"), b"updated");
+    r.cli(&["restore", "cp-002", "--apply"], 0);
+    for i in 0..40 {
+        assert_eq!(r.get(&format!("part-{i:02}")), b"updated");
+    }
+    let (child, _reader) = start_restore();
+    r.put("part-39", "another editor");
+    let result = child.wait_with_output().unwrap();
+    assert_eq!(result.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&result.stderr).contains("file changed during restore"));
+    assert_eq!(r.get("part-39"), b"another editor");
 }

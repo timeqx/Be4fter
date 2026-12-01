@@ -1,0 +1,34 @@
+[
+  {
+    "id": "T001",
+    "title": "Verify native behavior and recovery",
+    "requirements": [
+      "R001"
+    ],
+    "status": "done"
+  },
+  {
+    "id": "T002",
+    "title": "Install the package in a clean project",
+    "requirements": [
+      "R002"
+    ],
+    "status": "done"
+  },
+  {
+    "id": "T003",
+    "title": "Explain and demonstrate the workflow",
+    "requirements": [
+      "R003"
+    ],
+    "status": "done"
+  },
+  {
+    "id": "T004",
+    "title": "Distribute v0.1.0",
+    "requirements": [
+      "R004"
+    ],
+    "status": "in_progress"
+  }
+]

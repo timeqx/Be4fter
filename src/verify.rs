@@ -94,6 +94,10 @@ pub fn run(project: &Project, ids: Option<&[String]>) -> Result<bool> {
     if reqs.is_empty() {
         return Ok(true);
     }
+    ensure!(
+        crate::storage::checks_trusted(&project.plan)?,
+        "checks need local approval in this checkout; review the plan and its project scripts, then run be4fter approve REASON"
+    );
     let mut records: Records = read(FILE)?;
     for r in &reqs {
         records.remove(&r.id);
@@ -196,6 +200,7 @@ pub fn report(project: &Project, detailed: bool) -> Result<bool> {
     let mut sources = None;
     let mut passed = 0;
     let approved = project.approved();
+    let trusted = approved && crate::storage::checks_trusted(&project.plan)?;
     let valid = project.validate();
     let mut rows = Vec::new();
     for r in &project.plan.requirements {
@@ -203,6 +208,7 @@ pub fn report(project: &Project, detailed: bool) -> Result<bool> {
         let state = match records.get(&r.id) {
             None => "unverified",
             Some(_) if !approved || valid.is_err() => "stale",
+            Some(_) if !trusted && !r.checks.is_empty() => "unverified",
             Some(e) => {
                 if sources.is_none() {
                     sources = Some(Sources::new()?);

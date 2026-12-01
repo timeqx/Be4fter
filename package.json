@@ -3,6 +3,8 @@
   "version": "0.1.0",
   "description": "Local project memory, recovery checkpoints and requirement verification for coding agents",
   "license": "MIT",
+  "repository": { "type": "git", "url": "git+https://github.com/timeqx/Be4fter.git" },
+  "bugs": "https://github.com/timeqx/Be4fter/issues",
   "type": "module",
   "bin": { "be4fter": "npm/bin/be4fter.js" },
   "engines": { "node": ">=18" },
