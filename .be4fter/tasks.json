@@ -29,6 +29,14 @@
     "requirements": [
       "R004"
     ],
-    "status": "in_progress"
+    "status": "done"
+  },
+  {
+    "id": "T005",
+    "title": "Improve the GitHub README, downloads and repository presentation",
+    "requirements": [
+      "R003"
+    ],
+    "status": "done"
   }
 ]
