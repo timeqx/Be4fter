@@ -11,6 +11,8 @@ use std::process::ExitCode;
 const HELP: &str = "Be4fter — local project memory and verification
 
   init [--goal TEXT] [--mode auto|quick|standard|strict]
+  requirement add TEXT          Add a criterion to the draft
+  task add TEXT [--requirement ID]  Link a new task to a requirement
   plan                          Show draft, linked tasks and check commands
   approve REASON                Record a reviewed blueprint revision
   decide TEXT                   Record a project decision
@@ -125,6 +127,9 @@ fn run() -> Result<bool> {
     }
     let mut p = Project::load()?;
     match args.as_slice() {
+        ["requirement", "add", text] => p.add_requirement(text)?,
+        ["task", "add", text] => p.add_task(text, None)?,
+        ["task", "add", text, "--requirement", id] => p.add_task(text, Some(id))?,
         ["plan"] => {
             println!(
                 "{} blueprint ({} mode)\n{}\nTasks:\n{}",
@@ -146,7 +151,10 @@ fn run() -> Result<bool> {
             ensure!(!reason.trim().is_empty(), "supply the scope decision");
             p.validate()?;
             if p.approved() {
-                println!("Blueprint already approved.");
+                println!(
+                    "Confirmed existing blueprint revision {}.",
+                    p.approvals.len()
+                );
             } else {
                 p.approvals.push(Approval {
                     time: storage::now(),
@@ -156,6 +164,7 @@ fn run() -> Result<bool> {
                 storage::write("approvals.json", &p.approvals)?;
                 println!("Approved blueprint revision {}.", p.approvals.len());
             }
+            storage::trust_checks(&p.plan)?;
         }
         ["decide", text] => {
             storage::decision(text)?;

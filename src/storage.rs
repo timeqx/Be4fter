@@ -5,6 +5,7 @@ use crate::{
 use anyhow::{Context, Result, ensure};
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use std::{
     fs::{self, File},
     io::Write,
@@ -91,6 +92,48 @@ pub fn write(name: &str, value: &impl Serialize) -> Result<()> {
     let mut data = serde_json::to_vec_pretty(value)?;
     data.push(b'\n');
     atomic(&Path::new(DIR).join(name), &data)
+}
+
+fn trust_path() -> Result<PathBuf> {
+    if git_root()?.is_some() {
+        let dir = output(git().args(["rev-parse", "--absolute-git-dir"]))?;
+        let dir =
+            Path::new(std::str::from_utf8(&dir)?.trim_end_matches(['\r', '\n'])).canonicalize()?;
+        return Ok(dir.join("be4fter-command-approval"));
+    }
+    // Downloaded project files cannot grant permission to run a command.
+    let state = std::env::var_os(if cfg!(windows) {
+        "LOCALAPPDATA"
+    } else {
+        "XDG_STATE_HOME"
+    })
+    .map(PathBuf::from)
+    .filter(|p| p.is_absolute())
+    .or_else(|| std::env::home_dir().map(|p| p.join(".local/state")))
+    .context("no user state directory for local command approval")?;
+    let root = std::env::current_dir()?.canonicalize()?;
+    let key = Sha256::digest(root.as_os_str().as_encoded_bytes());
+    Ok(state.join("be4fter/approvals").join(format!("{key:x}")))
+}
+
+pub fn trust_checks(plan: &Blueprint) -> Result<()> {
+    if plan.requirements.iter().any(|r| !r.checks.is_empty()) {
+        atomic(&trust_path()?, &Sha256::digest(serde_json::to_vec(plan)?))?;
+    }
+    Ok(())
+}
+
+pub fn checks_trusted(plan: &Blueprint) -> Result<bool> {
+    if plan.requirements.iter().all(|r| r.checks.is_empty()) {
+        return Ok(true);
+    }
+    let path = trust_path()?;
+    ordinary_path(&path)?;
+    match fs::read(path) {
+        Ok(bytes) => Ok(bytes[..] == Sha256::digest(serde_json::to_vec(plan)?)[..]),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(err) => Err(err.into()),
+    }
 }
 
 fn seed(name: &str, data: &impl Serialize) -> Result<()> {

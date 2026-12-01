@@ -1,6 +1,18 @@
 # Be4fter
 
-Be4fter keeps the goal, task list, recovery points and verification results for a coding project on your machine. Your existing agent writes the plan and implements it. The Rust executable measures progress, saves Git checkpoints and runs the checks you approve.
+Be4fter gives your coding agent persistent project memory. When it returns tomorrow, one command shows the goal, the current task and what still needs proof. If a later edit invalidates a passing check, the release report marks that evidence stale.
+
+The local Rust CLI makes **zero model calls**. On the greeting example, its task handoff uses **53 tokens** and its status uses **51 tokens** with the `o200k_base` tokenizer. These measurements cover the CLI output for that fixture.
+
+![A terminal session initializes a greeting project, completes and verifies a task, detects stale evidence after an edit and restores the verified files.](https://raw.githubusercontent.com/timeqx/Be4fter/main/docs/demo.gif)
+
+## Install
+
+```sh
+npx be4fter@0.1.0 init
+```
+
+For a persistent command use `npm install -g be4fter@0.1.0`. The package includes native binaries for x64 and ARM64 on Windows, macOS and Linux. Linux builds target glibc. [Release downloads](https://github.com/timeqx/Be4fter/releases/tag/v0.1.0)
 
 ## Run it locally
 
@@ -13,7 +25,7 @@ cargo build --release --locked
 
 On macOS and Linux, use `./target/release/be4fter`. To put the command on your Cargo bin path, run `cargo install --path . --locked`. Git is needed for checkpoints. Planning and verification also work in an ordinary directory. Check commands use the tools installed in the project environment.
 
-The npm launcher supports Node 18 and newer. Build a package for your current machine with `npm run build` followed by `npm pack`. Install the resulting file with `npm install -g ./be4fter-0.1.0.tgz`, or invoke it from a project with `npx --package=/absolute/path/to/be4fter-0.1.0.tgz be4fter init`. A packaged native binary runs directly without a Rust toolchain. Public registry installation is pending publication.
+The npm launcher supports Node 18 and newer. Build a package for your current machine with `npm run build` followed by `npm pack`. Install the resulting file with `npm install -g ./be4fter-0.1.0.tgz`. A packaged native binary runs directly without a Rust toolchain.
 
 ## First project
 
@@ -25,7 +37,9 @@ be4fter init --goal "Greet the reader by name."
 
 Initialization inspects the repository, appends a small section to `AGENTS.md` and installs the skill at `.agents/skills/be4fter/SKILL.md`. Rerunning it preserves your blueprint, tasks, custom skill and instructions. A Git worktree gets a baseline checkpoint. In a new folder, run `git init` first if you want recovery from the beginning.
 
-Edit `.be4fter/blueprint.json` to describe the acceptance criterion and its check. Edit `.be4fter/tasks.json` to link tasks to requirement IDs. For a runnable example, copy `greet.mjs` and `greet.test.mjs` from [examples/greeting](examples/greeting) into a fresh project and copy the two example JSON files into its initialized `.be4fter/` directory.
+Add more criteria with `be4fter requirement add "A blank name receives a default greeting"`. Link work with `be4fter task add "Handle a blank name" --requirement R002`. When the project has one requirement, you can omit the ID. New requirements start with manual verification. Set `checks` and `inputs` in the blueprint for automated evidence.
+
+For a runnable, single-task example, copy `greet.mjs` and `greet.test.mjs` into a fresh project and copy the two example JSON files into its initialized `.be4fter/` directory. [Greeting fixture](examples/greeting)
 
 ```sh
 be4fter plan
@@ -45,6 +59,7 @@ The example finishes with one completed task, one verified requirement and a rea
 | --- | --- |
 | `init [--goal TEXT] [--mode MODE]` | Inspect project structure, documentation, stack, Git status and candidate checks. A goal seeds a single task and requirement. |
 | `plan`, `approve "reason"` | Review the draft, including check commands and the previous approved scope. Approval appends a dated revision. |
+| `requirement add TEXT`, `task add TEXT [--requirement ID]` | Add an observable criterion or link a task to an existing requirement. |
 | `decide "text"` | Record a local decision for the report. |
 | `status`, `next`, `context` | Show completion, the next actionable task or a compact handoff. Active work comes first. |
 | `before T001`, `after T001` | Start work and capture checkpoints. Finishing runs the task's automated checks. Failed checks keep the task in progress. |
@@ -62,6 +77,8 @@ Each requirement has an ID, title, criterion and a list of command argument arra
 Optional `inputs` entries name eligible files or directories. Include the implementation, tests, relevant configuration and lockfiles. Omitting inputs fingerprints the whole eligible project. Use forward slashes. Fingerprints include file names, content and executable mode, independent of Git commits or file timestamps. The report checks freshness again, including the contents of manual evidence. A check that changes its own inputs needs a clean rerun. Command output goes to the terminal. The local evidence record keeps the argument list, exit result, timestamp and fingerprint.
 
 A release needs an approved blueprint, all tasks done and current passing evidence for every requirement. Blueprints keep their approval history in `.be4fter/approvals.json`. Editing a criterion or command makes the plan a draft until the revision is approved. Keep the blueprint, approvals, tasks and config under version control. Detection, decisions, verification results and the process lock live under the ignored `.be4fter/local/`. Run `init` after cloning to provision that checkout.
+
+Review the blueprint and any referenced project scripts in each fresh checkout, then run `approve` before running automated checks. Approval is stored in the private Git worktree directory, or in the current user's local state directory for projects outside Git. Reconfirming an unchanged blueprint preserves its scope history.
 
 The default `auto` mode uses quick for at most one task and one requirement, and standard for larger plans. Strict mode also requires task coverage for every requirement, at least one automated check and Git checkpoints for task transitions. Choose a mode during initialization or edit `.be4fter/config.json` later.
 
@@ -93,4 +110,6 @@ cargo run --manifest-path bench/Cargo.toml --locked --target-dir target/bench --
 ```
 
 MIT licensed. [License](LICENSE)
+
+This project tracks its own release in [.be4fter](.be4fter). See the [client compatibility results](docs/agent-compatibility.md), [contributing guide](CONTRIBUTING.md) and [security policy](SECURITY.md).
 

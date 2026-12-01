@@ -49,6 +49,7 @@ jobs:
       - run: chmod +x npm/native/*/be4fter
       - run: node npm/stage.mjs --check-all
       - run: npm pack
+      - run: python3 tests/release_archive.py be4fter-*.tgz
       - uses: actions/upload-artifact@v4
         with:
           name: be4fter-npm

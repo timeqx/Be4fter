@@ -1,0 +1,9 @@
+# Changelog
+
+## 0.1.0
+
+- Introduced a local Rust CLI and an npm launcher for Windows, macOS and Linux on x64 and ARM64.
+- Added persistent blueprints, approval history, linked tasks, compact agent context and human-friendly requirement and task creation.
+- Added Git checkpoints, diffs, restore previews and a pre-restore recovery point.
+- Added checkout-local approval for automated checks and fingerprints for detecting stale verification evidence.
+- Added a project skill, an executable greeting example and a reproducible context benchmark.

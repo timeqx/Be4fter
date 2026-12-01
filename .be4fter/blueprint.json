@@ -1,0 +1,105 @@
+{
+  "goal": "Ship Be4fter v0.1.0 with tested recovery, a recorded introduction and verified release artifacts.",
+  "constraints": [
+    "Preserve existing user files and Git staging.",
+    "Run checks only after local approval.",
+    "Publish the package assembled from all six tested platforms."
+  ],
+  "non_goals": [
+    "A dashboard or new model service."
+  ],
+  "requirements": [
+    {
+      "id": "R001",
+      "title": "Verify native behavior and recovery",
+      "criterion": "Formatting, strict Clippy and Rust regression tests pass.",
+      "checks": [
+        [
+          "cargo",
+          "fmt",
+          "--all",
+          "--check"
+        ],
+        [
+          "cargo",
+          "clippy",
+          "--all-targets",
+          "--locked",
+          "--",
+          "-D",
+          "warnings"
+        ],
+        [
+          "cargo",
+          "test",
+          "--locked"
+        ]
+      ],
+      "inputs": [
+        "Cargo.lock",
+        "Cargo.toml",
+        "src",
+        "tests/lifecycle.rs"
+      ]
+    },
+    {
+      "id": "R002",
+      "title": "Install the package in a clean project",
+      "criterion": "Build and install the local tarball and verify the greeting fixture through npm.",
+      "checks": [
+        [
+          "npm",
+          "run",
+          "build"
+        ],
+        [
+          "npm",
+          "run",
+          "test:package"
+        ]
+      ],
+      "inputs": [
+        "Cargo.toml",
+        "Cargo.lock",
+        "src",
+        "package.json",
+        "npm/bin",
+        "npm/stage.mjs",
+        "examples/greeting",
+        "tests/package.test.mjs"
+      ]
+    },
+    {
+      "id": "R003",
+      "title": "Explain and demonstrate the workflow",
+      "criterion": "The repository includes contribution and security guidance, a recorded terminal example, and observed results from real coding clients.",
+      "checks": [],
+      "inputs": [
+        "README.md",
+        "CONTRIBUTING.md",
+        "SECURITY.md",
+        ".github/CODEOWNERS",
+        ".github/ISSUE_TEMPLATE",
+        ".github/pull_request_template.md",
+        "CHANGELOG.md",
+        "docs",
+        "skills"
+      ]
+    },
+    {
+      "id": "R004",
+      "title": "Distribute v0.1.0",
+      "criterion": "All six hosted platforms pass and the GitHub release and public npm package are available.",
+      "checks": [],
+      "inputs": [
+        "src",
+        "Cargo.toml",
+        "Cargo.lock",
+        "package.json",
+        "npm/bin",
+        "npm/stage.mjs",
+        ".github/workflows/build.yml"
+      ]
+    }
+  ]
+}
