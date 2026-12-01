@@ -1,6 +1,6 @@
 # <img src="docs/mark.svg" width="38" height="38" alt=""> Be4fter
 
-[![Published npm version](https://img.shields.io/npm/v/be4fter?color=32735c)](https://www.npmjs.com/package/be4fter) [![Build and test status on main](https://github.com/timeqx/Be4fter/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/timeqx/Be4fter/actions/workflows/build.yml?query=branch%3Amain) [![MIT license](https://img.shields.io/badge/license-MIT-4a7162)](LICENSE)
+[![Published npm version](https://img.shields.io/npm/v/be4fter?color=32735c)](https://www.npmjs.com/package/be4fter) [![Published crates.io version](https://img.shields.io/crates/v/be4fter?color=32735c)](https://crates.io/crates/be4fter) [![Build and test status on main](https://github.com/timeqx/Be4fter/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/timeqx/Be4fter/actions/workflows/build.yml?query=branch%3Amain) [![MIT license](https://img.shields.io/badge/license-MIT-4a7162)](LICENSE)
 
 **Local project memory for AI coding agents.** Run `be4fter context` when a new session starts. It shows the approved goal, the current task and the criterion that task must meet. Later, if a code change invalidates a passing check, Be4fter flags the evidence as stale.
 
@@ -8,14 +8,12 @@ Be4fter runs on your machine. It makes zero model calls and needs no server. The
 
 ## Install
 
-With Node.js 18 or newer, install the CLI and check the version.
+| Install with | Command |
+| --- | --- |
+| npm (Node.js 18+) | `npm install -g be4fter` |
+| Cargo (Rust 1.89+) | `cargo install be4fter --locked` |
 
-```sh
-npm install -g be4fter
-be4fter --version
-```
-
-For a one-time setup, run `npx be4fter init`. Standalone executables are available for Windows, macOS and Linux (glibc), on x64 and ARM64. Git enables checkpoints and recovery. [Download binaries and checksums](https://github.com/timeqx/Be4fter/releases/latest)
+Run `be4fter --version` to check the installation. For a one-time setup with npm, run `npx be4fter init`. Standalone executables are available for Windows, macOS and Linux (glibc), on x64 and ARM64. Git enables checkpoints and recovery. [Download binaries and checksums](https://github.com/timeqx/Be4fter/releases/latest)
 
 ## See a passing check go stale
 
