@@ -33,7 +33,10 @@ test('installed npm tarball runs the example through the public CLI', () => {
     run(project, ['install', '--ignore-scripts', '--no-audit', '--no-fund', join(scratch, 'be4fter-' + version + '.tgz')]);
     const cli = (...args) => run(project, ['exec', '--', 'be4fter', ...args]);
     assert.equal(cli('--version').trim(), 'be4fter ' + version);
-    cli('init');
+    cli('init', '--agent', 'claude', '--agent', 'gemini');
+    for (const file of ['CLAUDE.md', 'GEMINI.md']) {
+      assert.equal(readFileSync(join(project, file), 'utf8').trim(), '@AGENTS.md');
+    }
     const example = join(project, 'node_modules', 'be4fter', 'examples', 'greeting');
     for (const name of ['greet.mjs', 'greet.test.mjs']) copyFileSync(join(example, name), join(project, name));
     for (const name of ['blueprint.json', 'tasks.json']) copyFileSync(join(example, name), join(project, '.be4fter', name));

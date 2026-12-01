@@ -10,7 +10,8 @@ use std::process::ExitCode;
 
 const HELP: &str = "Be4fter — local project memory and verification
 
-  init [--goal TEXT] [--mode auto|quick|standard|strict]
+  init [--goal TEXT] [--mode auto|quick|standard|strict] [--agent NAME]...
+    Agents: claude, gemini, codex, opencode, cursor, copilot
   requirement add TEXT          Add a criterion to the draft
   task add TEXT [--requirement ID]  Link a new task to a requirement
   plan                          Show draft, linked tasks and check commands
@@ -31,14 +32,26 @@ Quote multiword arguments. Run in the project or any of its subdirectories.";
 fn initialize(args: &[&str]) -> Result<()> {
     let mut goal = None;
     let mut mode = None;
+    let mut agents = Vec::new();
     for pair in args.chunks(2) {
         match pair {
             ["--goal", v] if goal.is_none() => goal = Some(*v),
             ["--mode", v] if mode.is_none() => mode = Some(*v),
-            _ => bail!("use init [--goal TEXT] [--mode auto|quick|standard|strict]"),
+            [
+                "--agent",
+                name @ ("claude" | "gemini" | "codex" | "opencode" | "cursor" | "copilot"),
+            ] => {
+                agents.push(*name);
+            }
+            ["--agent", ..] => {
+                bail!("--agent needs one of: claude, gemini, codex, opencode, cursor, copilot")
+            }
+            _ => bail!(
+                "use init [--goal TEXT] [--mode auto|quick|standard|strict] [--agent NAME]..."
+            ),
         }
     }
-    storage::init(goal, mode)?;
+    storage::init(goal, mode, &agents)?;
     checkpoint::baseline(Project::load()?.config.keep_checkpoints)
 }
 

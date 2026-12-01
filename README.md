@@ -4,7 +4,7 @@
 
 **Local project memory for AI coding agents.** Run `be4fter context` when a new session starts. It shows the approved goal, the current task and the criterion that task must meet. Later, if a code change invalidates a passing check, Be4fter flags the evidence as stale.
 
-Be4fter runs on your machine. It makes zero model calls and needs no server. The project skill has been exercised with Codex and OpenCode. [Agent compatibility](docs/agent-compatibility.md)
+Be4fter runs on your machine. It makes zero model calls and needs no server. Codex, OpenCode, Cursor and GitHub Copilot's coding agent can use the shared project instructions. This checkout also includes setup for Claude Code and Gemini CLI. [Setup and tested clients](docs/agent-compatibility.md)
 
 ## Install
 
@@ -31,6 +31,8 @@ be4fter plan
 ```
 
 This creates a draft requirement and a linked task, installs the project skill and preserves existing `AGENTS.md` instructions. Inspect the criterion and any check commands before approving them. The greeting fixture includes a runnable Node test and the blueprint that maps it to the requirement. [Try the worked example](docs/cli.md#run-the-greeting-example)
+
+With the unreleased CLI built from this checkout, run `be4fter init --agent claude` to enable Claude Code's `/be4fter` skill, or `be4fter init --agent gemini` for Gemini CLI. You can repeat `--agent` to enable both in the same project.
 
 | When you want to… | Run |
 | --- | --- |
