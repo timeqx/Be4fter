@@ -1,0 +1,12 @@
+{
+  "goal": "Greet the reader by name.",
+  "constraints": ["Run offline."],
+  "non_goals": ["Account management"],
+  "requirements": [{
+    "id": "R001",
+    "title": "Personal greeting",
+    "criterion": "Calling greet('Ada') returns 'Hello, Ada!'.",
+    "checks": [["node", "--test", "greet.test.mjs"]],
+    "inputs": ["greet.mjs", "greet.test.mjs"]
+  }]
+}

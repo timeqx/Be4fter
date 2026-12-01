@@ -1,0 +1,8 @@
+[
+  {
+    "id": "T001",
+    "title": "Implement the greeting",
+    "requirements": ["R001"],
+    "status": "pending"
+  }
+]

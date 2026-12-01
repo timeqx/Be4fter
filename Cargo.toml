@@ -1,0 +1,20 @@
+[package]
+name = "be4fter"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+description = "Local project memory, Git checkpoints and evidence-based release checks for coding agents"
+license = "MIT"
+include = ["src/**", "skills/be4fter/SKILL.md", "tests/lifecycle.rs", "examples/greeting/**", "README.md", "LICENSE", "Cargo.toml", "Cargo.lock"]
+
+[dependencies]
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+tempfile = "3"
+walkdir = "2"
+
+[profile.release]
+strip = true
+lto = "thin"

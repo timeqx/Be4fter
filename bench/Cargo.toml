@@ -1,0 +1,10 @@
+[package]
+name = "be4fter-context-bench"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+tempfile = "3"
+tiktoken-rs = "0.12"
+

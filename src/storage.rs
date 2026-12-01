@@ -1,0 +1,266 @@
+use crate::{
+    files::{git, git_root, ordinary_path, output},
+    model::*,
+};
+use anyhow::{Context, Result, ensure};
+use serde::{Serialize, de::DeserializeOwned};
+use serde_json::{Value, json};
+use std::{
+    fs::{self, File},
+    io::Write,
+    path::{Path, PathBuf},
+    time::{SystemTime, UNIX_EPOCH},
+};
+use tempfile::NamedTempFile;
+
+pub const DIR: &str = ".be4fter";
+pub fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+}
+
+pub fn locate(init: bool) -> Result<()> {
+    let cwd = std::env::current_dir()?;
+    let repo = git_root()?.map(|p| p.canonicalize()).transpose()?;
+    for p in cwd.ancestors() {
+        if p.join(DIR).exists() {
+            std::env::set_current_dir(p)?;
+            return Ok(());
+        }
+        if repo
+            .as_ref()
+            .is_some_and(|r| p.canonicalize().ok().as_ref() == Some(r))
+        {
+            break;
+        }
+    }
+    ensure!(init, "no Be4fter project here; run be4fter init");
+    if let Some(r) = repo {
+        std::env::set_current_dir(r)?;
+    }
+    Ok(())
+}
+
+pub fn lock(init: bool) -> Result<File> {
+    let local = Path::new(".be4fter/local");
+    ordinary_path(local)?;
+    if init {
+        fs::create_dir_all(local)?;
+    }
+    let path = local.join("project.lock");
+    ordinary_path(&path)?;
+    let f = File::options()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(path)
+        .context("opening project lock; initialize this checkout with be4fter init")?;
+    f.try_lock()
+        .context("another Be4fter operation is active; retry when it finishes")?;
+    Ok(f)
+}
+
+pub fn read<T: DeserializeOwned>(name: &str) -> Result<T> {
+    let path = Path::new(DIR).join(name);
+    ordinary_path(&path)?;
+    serde_json::from_slice(&fs::read(&path).with_context(|| format!("reading {}", path.display()))?)
+        .with_context(|| format!("invalid {}", path.display()))
+}
+
+fn atomic(path: &Path, data: &[u8]) -> Result<()> {
+    ordinary_path(path)?;
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    fs::create_dir_all(parent)?;
+    let mut tmp = NamedTempFile::new_in(parent)?;
+    tmp.write_all(data)?;
+    if let Ok(m) = fs::metadata(path) {
+        tmp.as_file().set_permissions(m.permissions())?;
+    }
+    tmp.as_file().sync_all()?;
+    tmp.persist(path)?;
+    Ok(())
+}
+
+pub fn write(name: &str, value: &impl Serialize) -> Result<()> {
+    let mut data = serde_json::to_vec_pretty(value)?;
+    data.push(b'\n');
+    atomic(&Path::new(DIR).join(name), &data)
+}
+
+fn seed(name: &str, data: &impl Serialize) -> Result<()> {
+    if !Path::new(DIR).join(name).try_exists()? {
+        write(name, data)?;
+    }
+    Ok(())
+}
+
+pub fn decision(note: &str) -> Result<()> {
+    ensure!(!note.trim().is_empty(), "supply a decision");
+    let path = Path::new(".be4fter/local/decisions.jsonl");
+    ordinary_path(path)?;
+    let mut data = fs::read(path)?;
+    data.extend(serde_json::to_vec(&json!({"time":now(), "decision":note}))?);
+    data.push(b'\n');
+    atomic(path, &data)
+}
+
+fn detect() -> Result<Value> {
+    let mut stack = vec![];
+    let mut commands = vec![];
+    for (manifest, tech, checks) in [
+        ("Cargo.toml", "Rust", &["cargo test", "cargo build"][..]),
+        ("pubspec.yaml", "Dart/Flutter", &["dart analyze"][..]),
+        ("go.mod", "Go", &["go test ./..."][..]),
+        ("pyproject.toml", "Python", &[][..]),
+    ] {
+        if Path::new(manifest).is_file() {
+            stack.push(tech);
+            commands.extend(checks.iter().map(|s| s.to_string()));
+        }
+    }
+    if Path::new("package.json").is_file() {
+        stack.push("Node.js");
+        ordinary_path(Path::new("package.json"))?;
+        let pkg: Value =
+            serde_json::from_slice(&fs::read("package.json")?).context("invalid package.json")?;
+        for script in ["test", "build", "lint", "check"] {
+            if pkg["scripts"][script].is_string() {
+                commands.push(format!("npm run {script}"));
+            }
+        }
+    }
+    let entries: Vec<_> = fs::read_dir(".")?
+        .map(|e| e.map(|e| e.file_name().to_string_lossy().into_owned()))
+        .collect::<std::io::Result<_>>()?;
+    let mut directories: Vec<_> = entries
+        .iter()
+        .filter(|n| !n.starts_with('.') && !crate::files::excluded(n) && Path::new(n).is_dir())
+        .collect();
+    directories.sort();
+    let mut docs: Vec<_> = entries
+        .iter()
+        .filter(|n| {
+            n.to_ascii_lowercase().starts_with("readme")
+                || matches!(n.as_str(), "docs" | "AGENTS.md" | "CLAUDE.md")
+        })
+        .collect();
+    docs.sort();
+    let mut readme_heading = None;
+    for doc in &docs {
+        let path = Path::new(doc);
+        if doc.to_ascii_lowercase().starts_with("readme")
+            && path.is_file()
+            && ordinary_path(path).is_ok()
+        {
+            use std::io::Read;
+            let mut prefix = Vec::new();
+            File::open(path)?.take(8192).read_to_end(&mut prefix)?;
+            readme_heading = String::from_utf8_lossy(&prefix)
+                .lines()
+                .find(|s| !s.trim().is_empty())
+                .map(|s| s.chars().take(200).collect::<String>());
+            break;
+        }
+    }
+    let changes = if git_root()?.is_some() {
+        Some(
+            output(git().args(["status", "--porcelain", "--untracked-files=normal"]))?
+                .split(|&b| b == b'\n')
+                .filter(|s| !s.is_empty())
+                .count(),
+        )
+    } else {
+        None
+    };
+    Ok(
+        json!({"stack":stack, "directories":directories, "suggested_checks":commands, "documentation":docs, "readme_heading":readme_heading, "git_status_entries":changes}),
+    )
+}
+
+const MARKER: &str = "<!-- be4fter:start -->";
+const INSTRUCTIONS: &str = "<!-- be4fter:start -->\n## Be4fter\n\nUse be4fter context to resume the active task. See .agents/skills/be4fter/SKILL.md for the project workflow. Review the blueprint and its verification commands with the user before recording approval. Run before and after around task edits, then check and report against the approved requirements. Ask before applying a checkpoint restore.\n<!-- be4fter:end -->\n";
+
+fn append_section(path: &Path, marker: &str, section: &str) -> Result<()> {
+    ordinary_path(path)?;
+    let mut text = if path.try_exists()? {
+        fs::read_to_string(path)?
+    } else {
+        String::new()
+    };
+    if !text.lines().any(|line| line == marker) {
+        if !text.is_empty() {
+            text.push_str("\n\n");
+        }
+        text.push_str(section);
+        atomic(path, text.as_bytes())?;
+    }
+    Ok(())
+}
+
+pub fn init(goal: Option<&str>, mode: Option<&str>) -> Result<()> {
+    let config = Config {
+        mode: mode.unwrap_or("auto").into(),
+        ..Config::default()
+    };
+    ensure!(
+        matches!(
+            config.mode.as_str(),
+            "auto" | "quick" | "standard" | "strict"
+        ),
+        "mode must be auto, quick, standard or strict"
+    );
+    if let Some(g) = goal {
+        ensure!(!g.trim().is_empty(), "supply a non-empty goal");
+    }
+    let mut plan = Blueprint::default();
+    let mut tasks = Vec::new();
+    if let Some(goal) = goal {
+        plan.goal = goal.into();
+        plan.requirements.push(Requirement {
+            id: "R001".into(),
+            title: goal.into(),
+            criterion: goal.into(),
+            inputs: vec![],
+            checks: vec![],
+        });
+        tasks.push(Task {
+            id: "T001".into(),
+            title: goal.into(),
+            requirements: vec!["R001".into()],
+            status: Phase::Pending,
+        });
+    }
+    let detection = detect()?;
+    seed("blueprint.json", &plan)?;
+    seed("tasks.json", &tasks)?;
+    seed("config.json", &config)?;
+    seed("approvals.json", &Vec::<Approval>::new())?;
+    seed("local/verification.json", &json!({}))?;
+    write("local/state.json", &detection)?;
+    for (path, bytes) in [
+        (PathBuf::from(".be4fter/local/decisions.jsonl"), &b""[..]),
+        (
+            PathBuf::from(".agents/skills/be4fter/SKILL.md"),
+            include_bytes!("../skills/be4fter/SKILL.md").as_slice(),
+        ),
+    ] {
+        ordinary_path(&path)?;
+        if !path.try_exists()? {
+            atomic(&path, bytes)?;
+        }
+    }
+    append_section(Path::new(".be4fter/.gitignore"), "/local/", "/local/\n")?;
+    append_section(Path::new("AGENTS.md"), MARKER, INSTRUCTIONS)?;
+    println!(
+        "Be4fter initialized in {}\nDetected: {}\nEdit .be4fter/blueprint.json and tasks.json, then review with be4fter plan.",
+        std::env::current_dir()?.display(),
+        detection
+    );
+    Ok(())
+}

@@ -1,0 +1,17 @@
+{
+  "name": "be4fter",
+  "version": "0.1.0",
+  "description": "Local project memory, recovery checkpoints and requirement verification for coding agents",
+  "license": "MIT",
+  "type": "module",
+  "bin": { "be4fter": "npm/bin/be4fter.js" },
+  "engines": { "node": ">=18" },
+  "files": ["npm/bin", "npm/native", "npm/stage.mjs", "examples/greeting", "LICENSE", "README.md"],
+  "scripts": {
+    "build": "cargo build --release --locked && node npm/stage.mjs",
+    "test": "cargo test --locked",
+    "test:package": "node --test tests/package.test.mjs",
+    "prepack": "node npm/stage.mjs --check-host",
+    "prepublishOnly": "node npm/stage.mjs --check-all"
+  }
+}

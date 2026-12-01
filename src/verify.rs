@@ -1,0 +1,287 @@
+use crate::{
+    files::{file_hash, inventory, mode, ordinary_path},
+    model::{Project, Requirement},
+    storage::{now, read, write},
+};
+use anyhow::{Context, Result, ensure};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::{collections::BTreeMap, fs, path::Path, process::Command};
+
+#[derive(Serialize, Deserialize)]
+pub struct Evidence {
+    fingerprint: String,
+    time: u64,
+    pass: bool,
+    details: Vec<String>,
+    artifact: Option<(String, String)>,
+}
+pub type Records = BTreeMap<String, Evidence>;
+const FILE: &str = "local/verification.json";
+
+struct Sources {
+    paths: Vec<String>,
+    hashes: BTreeMap<String, sha2::digest::Output<Sha256>>,
+}
+impl Sources {
+    fn new() -> Result<Self> {
+        Ok(Self {
+            paths: inventory()?,
+            hashes: BTreeMap::new(),
+        })
+    }
+    fn fingerprint(&mut self, req: &Requirement, revision: usize) -> Result<String> {
+        let mut hash = Sha256::new();
+        hash.update(revision.to_string());
+        hash.update(serde_json::to_vec(req)?);
+        let mut matched = vec![false; req.inputs.len()];
+        for p in &self.paths {
+            let mut use_path = req.inputs.is_empty();
+            for (i, input) in req.inputs.iter().enumerate() {
+                if Path::new(p).starts_with(input) {
+                    matched[i] = true;
+                    use_path = true;
+                }
+            }
+            if !use_path {
+                continue;
+            }
+            let bytes = if let Some(d) = self.hashes.get(p) {
+                d
+            } else {
+                self.hashes.entry(p.clone()).or_insert(file_hash(p)?)
+            };
+            hash.update((p.len() as u64).to_be_bytes());
+            hash.update(p.as_bytes());
+            hash.update(mode(&fs::metadata(p)?));
+            hash.update(bytes);
+        }
+        if let Some(i) = matched.iter().position(|v| !v) {
+            anyhow::bail!(
+                "{} input {:?} matches no eligible files",
+                req.id,
+                req.inputs[i]
+            );
+        }
+        Ok(format!("{:x}", hash.finalize()))
+    }
+}
+
+fn execute(argv: &[String]) -> (bool, String) {
+    let mut program = argv[0].as_str();
+    if cfg!(windows) && program == "npm" {
+        program = "npm.cmd";
+    }
+    println!(
+        "Running {}",
+        serde_json::to_string(argv).unwrap_or_default()
+    );
+    let description = format!("{argv:?}");
+    match Command::new(program).args(&argv[1..]).status() {
+        Ok(status) => (status.success(), format!("{description} -> {status}")),
+        Err(err) => (false, format!("{description} -> {err}")),
+    }
+}
+
+pub fn run(project: &Project, ids: Option<&[String]>) -> Result<bool> {
+    project.require_approved()?;
+    let reqs: Vec<_> = project
+        .plan
+        .requirements
+        .iter()
+        .filter(|r| !r.checks.is_empty() && ids.is_none_or(|s| s.contains(&r.id)))
+        .collect();
+    if reqs.is_empty() {
+        return Ok(true);
+    }
+    let mut records: Records = read(FILE)?;
+    for r in &reqs {
+        records.remove(&r.id);
+    }
+    write(FILE, &records)?; // An interrupted run must leave selected checks unverified.
+    let rev = project.approvals.len();
+    let mut before = Sources::new()?;
+    let mut results = Vec::new();
+    for r in reqs {
+        let digest = before.fingerprint(r, rev)?;
+        results.push((r, digest));
+    }
+    let mut passed = true;
+    for (req, digest) in results {
+        let runs: Vec<_> = req.checks.iter().map(|argv| execute(argv)).collect();
+        let ok = runs.iter().all(|(ok, _)| *ok);
+        passed &= ok;
+        records.insert(
+            req.id.clone(),
+            Evidence {
+                fingerprint: digest,
+                time: now(),
+                pass: ok,
+                details: runs.into_iter().map(|(_, s)| s).collect(),
+                artifact: None,
+            },
+        );
+    }
+    ensure!(
+        Project::load()? == *project,
+        "project plan or task state changed while running checks; review the current plan and retry"
+    );
+    let mut after = Sources::new()?;
+    for r in &project.plan.requirements {
+        if r.checks.is_empty() || ids.is_some_and(|s| !s.contains(&r.id)) {
+            continue;
+        }
+        let evidence = records.get_mut(&r.id).context("missing check result")?;
+        if after.fingerprint(r, rev)? != evidence.fingerprint {
+            evidence.fingerprint.clear();
+            evidence
+                .details
+                .push("Inputs changed during this check. Rerun verification.".into());
+            eprintln!(
+                "{} inputs changed during verification; rerun the check.",
+                r.id
+            );
+            passed = false;
+        }
+    }
+    write(FILE, &records)?;
+    Ok(passed)
+}
+
+pub fn review(project: &Project, id: &str, outcome: &str, path: &str) -> Result<()> {
+    project.require_approved()?;
+    let r = project
+        .plan
+        .requirements
+        .iter()
+        .find(|r| r.id == id)
+        .context("unknown requirement")?;
+    ensure!(
+        r.checks.is_empty(),
+        "automated requirements must run their configured checks"
+    );
+    ensure!(
+        matches!(outcome, "pass" | "fail"),
+        "review outcome must be pass or fail"
+    );
+    let mut sources = Sources::new()?;
+    ensure!(
+        sources
+            .paths
+            .binary_search_by(|s| s.as_str().cmp(path))
+            .is_ok(),
+        "review evidence must be an eligible project file"
+    );
+    ordinary_path(Path::new(path))?;
+    ensure!(fs::metadata(path)?.len() != 0, "review evidence is empty");
+    let content = format!("{:x}", file_hash(path)?);
+    let mut records: Records = read(FILE)?;
+    records.insert(
+        id.into(),
+        Evidence {
+            fingerprint: sources.fingerprint(r, project.approvals.len())?,
+            time: now(),
+            pass: outcome == "pass",
+            details: vec![format!("manual review: {path}")],
+            artifact: Some((path.into(), content)),
+        },
+    );
+    write(FILE, &records)?;
+    println!("{id} manual review recorded ({outcome}).");
+    Ok(())
+}
+
+pub fn report(project: &Project, detailed: bool) -> Result<bool> {
+    let records: Records = read(FILE)?;
+    let mut sources = None;
+    let mut passed = 0;
+    let approved = project.approved();
+    let valid = project.validate();
+    let mut rows = Vec::new();
+    for r in &project.plan.requirements {
+        let mut details = String::new();
+        let state = match records.get(&r.id) {
+            None => "unverified",
+            Some(_) if !approved || valid.is_err() => "stale",
+            Some(e) => {
+                if sources.is_none() {
+                    sources = Some(Sources::new()?);
+                }
+                let src = sources.as_mut().unwrap();
+                let source_current = match src.fingerprint(r, project.approvals.len()) {
+                    Ok(hash) => hash == e.fingerprint,
+                    Err(err) => {
+                        details = format!(" ({err})");
+                        false
+                    }
+                };
+                let artifact_current = if let Some((path, hash)) = &e.artifact {
+                    src.paths.binary_search(path).is_ok()
+                        && format!("{:x}", file_hash(path)?) == *hash
+                } else {
+                    true
+                };
+                if detailed {
+                    details.push_str(&format!("\n  {} (Unix {})", e.details.join("\n  "), e.time));
+                }
+                if !source_current || !artifact_current {
+                    "stale"
+                } else if e.pass {
+                    passed += 1;
+                    "pass"
+                } else {
+                    "fail"
+                }
+            }
+        };
+        rows.push(format!("- [{}] {} {}{}", state, r.id, r.title, details));
+    }
+    let (done, total, percent) = project.progress();
+    let reqs = project.plan.requirements.len();
+    let ready =
+        approved && valid.is_ok() && total > 0 && done == total && reqs > 0 && passed == reqs;
+    println!(
+        "{} — {} mode\nGoal: {}\nBlueprint: {} | Tasks: {done}/{total} ({percent}%) | Requirements verified: {passed}/{reqs}\nRelease: {}",
+        if detailed {
+            "# Be4fter report"
+        } else {
+            "Be4fter"
+        },
+        project.mode(),
+        project.plan.goal,
+        if approved { "approved" } else { "draft" },
+        if ready { "ready" } else { "not ready" }
+    );
+    if let Err(e) = valid {
+        println!("Plan needs attention: {e}");
+    }
+    if detailed {
+        println!("\n## Tasks\n");
+        for t in &project.tasks {
+            println!("- [{}] {} {}", t.status.label(), t.id, t.title);
+        }
+        println!("\n## Requirement evidence\n");
+        for line in rows {
+            println!("{line}");
+        }
+        if !project.approvals.is_empty() {
+            println!("\n## Scope decisions\n");
+            for a in &project.approvals {
+                println!("- {}: {}", a.time, a.reason);
+            }
+        }
+        let decisions = Path::new(".be4fter/local/decisions.jsonl");
+        ordinary_path(decisions)?;
+        for line in fs::read_to_string(decisions)?.lines() {
+            let d: serde_json::Value = serde_json::from_str(line)?;
+            println!(
+                "- {}: {}",
+                d["time"],
+                d["decision"].as_str().context("invalid decision entry")?
+            );
+        }
+    } else if let Some(t) = project.next() {
+        println!("Next: {} {}", t.id, t.title);
+    }
+    Ok(ready)
+}

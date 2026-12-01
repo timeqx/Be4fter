@@ -1,0 +1,218 @@
+use crate::files::{excluded, valid_relative};
+use anyhow::{Result, ensure};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
+
+#[derive(Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Blueprint {
+    pub goal: String,
+    #[serde(default)]
+    pub constraints: Vec<String>,
+    #[serde(default)]
+    pub non_goals: Vec<String>,
+    pub requirements: Vec<Requirement>,
+}
+
+#[derive(Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Requirement {
+    pub id: String,
+    pub title: String,
+    pub criterion: String,
+    #[serde(default)]
+    pub checks: Vec<Vec<String>>,
+    #[serde(default)]
+    pub inputs: Vec<String>,
+}
+
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Phase {
+    Pending,
+    InProgress,
+    Done,
+}
+impl Phase {
+    pub fn label(&self) -> &str {
+        match self {
+            Self::Pending => "pending",
+            Self::InProgress => "in progress",
+            Self::Done => "done",
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Task {
+    pub id: String,
+    pub title: String,
+    pub requirements: Vec<String>,
+    pub status: Phase,
+}
+
+#[derive(Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Config {
+    pub mode: String,
+    pub keep_checkpoints: usize,
+}
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            mode: "auto".into(),
+            keep_checkpoints: 20,
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, PartialEq)]
+pub struct Approval {
+    pub time: u64,
+    pub reason: String,
+    pub blueprint: Blueprint,
+}
+
+#[derive(PartialEq)]
+pub struct Project {
+    pub plan: Blueprint,
+    pub tasks: Vec<Task>,
+    pub config: Config,
+    pub approvals: Vec<Approval>,
+}
+
+fn id_ok(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 64
+        && id
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
+}
+
+impl Project {
+    pub fn load() -> Result<Self> {
+        use crate::storage::read;
+        let s = Self {
+            plan: read("blueprint.json")?,
+            tasks: read("tasks.json")?,
+            config: read("config.json")?,
+            approvals: read("approvals.json")?,
+        };
+        ensure!(
+            s.config.keep_checkpoints > 0,
+            "keep_checkpoints must be positive"
+        );
+        ensure!(
+            matches!(
+                s.config.mode.as_str(),
+                "auto" | "quick" | "standard" | "strict"
+            ),
+            "unknown workflow mode"
+        );
+        Ok(s)
+    }
+    pub fn mode(&self) -> &str {
+        match self.config.mode.as_str() {
+            "auto" if self.plan.requirements.len() <= 1 && self.tasks.len() <= 1 => "quick",
+            "auto" => "standard",
+            mode => mode,
+        }
+    }
+    pub fn approved(&self) -> bool {
+        self.approvals
+            .last()
+            .is_some_and(|a| a.blueprint == self.plan)
+    }
+    pub fn require_approved(&self) -> Result<()> {
+        ensure!(
+            self.approved(),
+            "the blueprint is a draft; review plan and run approve with the scope decision"
+        );
+        self.validate()
+    }
+    pub fn validate(&self) -> Result<()> {
+        ensure!(
+            !self.plan.goal.trim().is_empty() && !self.plan.requirements.is_empty(),
+            "supply a goal and at least one requirement in blueprint.json"
+        );
+        let mut reqs = BTreeSet::new();
+        for r in &self.plan.requirements {
+            ensure!(
+                id_ok(&r.id) && reqs.insert(&r.id),
+                "invalid or duplicate requirement ID: {}",
+                r.id
+            );
+            ensure!(
+                !r.title.trim().is_empty() && !r.criterion.trim().is_empty(),
+                "{} needs a title and acceptance criterion",
+                r.id
+            );
+            for argv in &r.checks {
+                ensure!(
+                    argv.first().is_some_and(|s| !s.trim().is_empty())
+                        && argv.iter().all(|s| !s.contains('\0')),
+                    "empty or invalid check for {}",
+                    r.id
+                );
+            }
+            ensure!(
+                r.inputs.iter().all(|p| valid_relative(p) && !excluded(p)),
+                "inputs for {} must be eligible relative file or directory paths",
+                r.id
+            );
+        }
+        ensure!(
+            !self.tasks.is_empty(),
+            "add at least one task to tasks.json"
+        );
+        let mut tasks = BTreeSet::new();
+        for t in &self.tasks {
+            ensure!(
+                id_ok(&t.id) && tasks.insert(&t.id) && !t.title.trim().is_empty(),
+                "invalid or duplicate task: {}",
+                t.id
+            );
+            ensure!(
+                !t.requirements.is_empty() && t.requirements.iter().all(|id| reqs.contains(id)),
+                "unknown or missing requirement on task {}",
+                t.id
+            );
+        }
+        if self.mode() == "strict" {
+            ensure!(
+                self.plan
+                    .requirements
+                    .iter()
+                    .all(|r| self.tasks.iter().any(|t| t.requirements.contains(&r.id))),
+                "strict mode requires a task for each requirement"
+            );
+            ensure!(
+                self.plan.requirements.iter().any(|r| !r.checks.is_empty()),
+                "strict mode requires at least one automated check"
+            );
+        }
+        Ok(())
+    }
+    pub fn task(&self, id: &str) -> Result<usize> {
+        self.tasks
+            .iter()
+            .position(|t| t.id == id)
+            .ok_or_else(|| anyhow::anyhow!("unknown task {id}"))
+    }
+    pub fn next(&self) -> Option<&Task> {
+        self.tasks
+            .iter()
+            .find(|t| t.status == Phase::InProgress)
+            .or_else(|| self.tasks.iter().find(|t| t.status == Phase::Pending))
+    }
+    pub fn progress(&self) -> (usize, usize, usize) {
+        let n = self.tasks.len();
+        let done = self
+            .tasks
+            .iter()
+            .filter(|t| t.status == Phase::Done)
+            .count();
+        (done, n, if n == 0 { 0 } else { (done * 100 + n / 2) / n })
+    }
+}
