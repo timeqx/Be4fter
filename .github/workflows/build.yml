@@ -1,5 +1,13 @@
 name: Test and package
-on: [push, pull_request, workflow_dispatch]
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      github_packages_version:
+        description: "Publish this exact version to GitHub Packages after verification on main (leave blank for CI only)"
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -46,6 +54,17 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: npm/native
+      - name: Package the Rust crate and check its installed version
+        run: |
+          version=$(node -p "require('./package.json').version")
+          cargo package --locked
+          cargo install --locked --offline --path "target/package/be4fter-$version" --root "$RUNNER_TEMP/cargo-install"
+          test "$("$RUNNER_TEMP/cargo-install/bin/be4fter" --version)" = "be4fter $version"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: be4fter-crate
+          path: target/package/be4fter-*.crate
+          if-no-files-found: error
       - run: chmod +x npm/native/*/be4fter
       - run: node npm/stage.mjs --check-all
       - run: npm pack
@@ -55,4 +74,48 @@ jobs:
           name: be4fter-npm
           path: be4fter-*.tgz
           if-no-files-found: error
+      - name: Pack and verify the GitHub Packages distribution
+        run: |
+          npm pkg set 'name=@timeqx/be4fter' 'publishConfig.registry=https://npm.pkg.github.com'
+          npm pack
+          git show HEAD:package.json > package.json
+          python3 tests/release_archive.py --github-packages timeqx-be4fter-*.tgz
+          npm install --global --offline --prefix "$RUNNER_TEMP/scoped" ./timeqx-be4fter-*.tgz
+          test "$("$RUNNER_TEMP/scoped/bin/be4fter" --version)" = "be4fter $(node -p "require('./package.json').version")"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: be4fter-github-packages
+          path: timeqx-be4fter-*.tgz
+          if-no-files-found: error
+
+  publish-github:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.github_packages_version != ''
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: be4fter-github-packages
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://npm.pkg.github.com
+          scope: '@timeqx'
+      - name: Publish the verified archive and confirm its registry integrity
+        env:
+          VERSION: ${{ inputs.github_packages_version }}
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          archive="./timeqx-be4fter-$VERSION.tgz"
+          test -f "$archive"
+          package="@timeqx/be4fter@$VERSION"
+          integrity="sha512-$(openssl dgst -sha512 -binary "$archive" | openssl base64 -A)"
+          published=$(npm view "$package" dist.integrity --registry=https://npm.pkg.github.com) || published=""
+          if [ -z "$published" ]; then
+            npm publish "$archive" --registry=https://npm.pkg.github.com
+          fi
+          test "$(npm view "$package" dist.integrity --registry=https://npm.pkg.github.com)" = "$integrity"
 

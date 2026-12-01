@@ -4,14 +4,17 @@
 
 **Local project memory for AI coding agents.** Run `be4fter context` when a new session starts. It shows the approved goal, the current task and the criterion that task must meet. Later, if a code change invalidates a passing check, Be4fter flags the evidence as stale.
 
-Be4fter runs on your machine. It makes zero model calls and needs no server. Codex, OpenCode, Cursor and GitHub Copilot's coding agent can use the shared project instructions. This checkout also includes setup for Claude Code and Gemini CLI. [Setup and tested clients](docs/agent-compatibility.md)
+Be4fter runs on your machine. It makes zero model calls and needs no server. Codex, OpenCode, Cursor and GitHub Copilot's coding agent can use the shared project instructions. Claude Code and Gemini CLI have dedicated setup options. [Setup and tested clients](docs/agent-compatibility.md)
 
 ## Install
 
 | Install with | Command |
 | --- | --- |
-| npm (Node.js 18+) | `npm install -g be4fter` |
+| npm (Node.js 18+) | `npm install -g be4fter@latest` |
 | Cargo (Rust 1.89+) | `cargo install be4fter --locked` |
+| GitHub Packages (authenticated npm) | `npm install -g @timeqx/be4fter@latest --registry=https://npm.pkg.github.com` |
+
+Run the same command again to update. For GitHub Packages, sign in to its registry with a GitHub personal access token (classic) that has `read:packages`. [GitHub Packages authentication](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-npm-registry#authenticating-to-github-packages)
 
 Run `be4fter --version` to check the installation. For a one-time setup with npm, run `npx be4fter init`. Standalone executables are available for Windows, macOS and Linux (glibc), on x64 and ARM64. Git enables checkpoints and recovery. [Download binaries and checksums](https://github.com/timeqx/Be4fter/releases/latest)
 
@@ -32,7 +35,7 @@ be4fter plan
 
 This creates a draft requirement and a linked task, installs the project skill and preserves existing `AGENTS.md` instructions. Inspect the criterion and any check commands before approving them. The greeting fixture includes a runnable Node test and the blueprint that maps it to the requirement. [Try the worked example](docs/cli.md#run-the-greeting-example)
 
-With the unreleased CLI built from this checkout, run `be4fter init --agent claude` to enable Claude Code's `/be4fter` skill, or `be4fter init --agent gemini` for Gemini CLI. You can repeat `--agent` to enable both in the same project.
+With v0.1.1 or newer, run `be4fter init --agent claude` to enable Claude Code's `/be4fter` skill, or `be4fter init --agent gemini` for Gemini CLI. You can repeat `--agent` to enable both in the same project.
 
 | When you want to… | Run |
 | --- | --- |

@@ -12,7 +12,7 @@ Start in the project root with the Be4fter executable on the client's PATH. Plai
 | Cursor | `be4fter init` | Cursor Agent reads the project's `AGENTS.md`, which points to the shared workflow. [Project rules](https://cursor.com/docs/context/rules) |
 | GitHub Copilot CLI and coding agent | `be4fter init` | Copilot CLI lists the shared skill with `copilot skill list`. For the cloud coding agent, commit the project files and install Be4fter in the agent's execution environment. [Repository instructions](https://docs.github.com/en/copilot/how-tos/configure-custom-instructions/add-repository-instructions) · [Project skills](https://docs.github.com/en/copilot/how-tos/use-copilot-agents/coding-agent/create-skills) |
 
-The `--agent` option is available in the source checkout after v0.1.0. To try it, run `cargo install --path . --locked` from the Be4fter checkout. In your project, run `be4fter init --agent claude --agent gemini` to enable both. You can add either client to an existing project. Initialization preserves existing instructions, skills and project plans. Commit the generated files to share them with teammates.
+The `--agent` option is available starting in v0.1.1. In your project, run `be4fter init --agent claude --agent gemini` to enable both. You can add either client to an existing project. Initialization preserves existing instructions, skills and project plans. Commit the generated files to share them with teammates.
 
 ### Verification on Windows x64
 

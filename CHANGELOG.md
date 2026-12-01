@@ -1,8 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.1.1
 
 - Added opt-in Claude Code and Gemini CLI setup to new and existing Be4fter projects with `init --agent claude` and `init --agent gemini`.
+- Added a GitHub Packages distribution under `@timeqx/be4fter` with the same six native binaries as the public npm package.
 
 ## 0.1.0
 

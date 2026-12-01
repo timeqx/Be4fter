@@ -33,10 +33,15 @@ def check_cpu(target, data):
         cpu = int.from_bytes(data[4:8], "little")
     require(cpu == TARGETS[target], f"wrong architecture for {target}")
 
-def verify(archive, native_dir):
+def verify(archive, native_dir, github_packages=False):
     root = Path(__file__).resolve().parents[1]
     manifest = json.loads((root / "package.json").read_bytes())
-    require(archive.name == f"{manifest['name']}-{manifest['version']}.tgz", "wrong release version")
+    require(manifest["name"] == "be4fter", "unexpected public package name")
+    if github_packages:
+        manifest["name"] = "@timeqx/be4fter"
+        manifest["publishConfig"] = {**manifest.get("publishConfig", {}), "registry": "https://npm.pkg.github.com"}
+    filename = manifest["name"].removeprefix("@").replace("/", "-")
+    require(archive.name == f"{filename}-{manifest['version']}.tgz", "wrong release version or name")
     native = {
         f"npm/native/{t}/be4fter" + (".exe" if t.startswith("win32") else ""): t
         for t in TARGETS
@@ -65,5 +70,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=Path)
     parser.add_argument("--native-dir", type=Path, default=Path("npm/native"))
+    parser.add_argument("--github-packages", action="store_true")
     args = parser.parse_args()
-    verify(args.archive, args.native_dir)
+    verify(args.archive, args.native_dir, args.github_packages)
