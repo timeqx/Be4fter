@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Added opt-in Claude Code and Gemini CLI setup to new and existing Be4fter projects with `init --agent claude` and `init --agent gemini`.
+
 ## 0.1.0
 
 - Introduced a local Rust CLI and an npm launcher for Windows, macOS and Linux on x64 and ARM64.

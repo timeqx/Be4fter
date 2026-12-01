@@ -164,6 +164,67 @@ fn restore_refuses_newly_ignored_destinations_and_prunes_refs() {
 }
 
 #[test]
+fn agent_setup_upgrades_an_existing_project_and_preserves_owner_instructions() {
+    let r = Repo::new(true);
+    r.init();
+    assert!(!r.file("CLAUDE.md").exists() && !r.file("GEMINI.md").exists());
+    let plan = r.get(".be4fter/blueprint.json");
+    r.put("CLAUDE.md", "Owner rules\r\n");
+    r.put("GEMINI.md", "@./AGENTS.md\r\nOwner rules\r\n");
+    let args = ["init", "--agent", "claude", "--agent", "gemini"];
+    r.cli(&args, 0);
+    let claude = r.get("CLAUDE.md");
+    assert!(claude.starts_with(b"Owner rules\r\n"));
+    assert_eq!(
+        String::from_utf8_lossy(&claude)
+            .matches("@AGENTS.md")
+            .count(),
+        1
+    );
+    assert_eq!(r.get("GEMINI.md"), b"@./AGENTS.md\r\nOwner rules\r\n");
+    let skill = ".claude/skills/be4fter/SKILL.md";
+    let native = String::from_utf8(r.get(skill)).unwrap();
+    assert!(native.contains("name: be4fter") && native.contains(".agents/skills/be4fter/SKILL.md"));
+    r.put(skill, "Owner's custom skill");
+    r.cli(&args, 0);
+    assert_eq!(r.get(skill), b"Owner's custom skill");
+    assert_eq!(r.get("CLAUDE.md"), claude);
+    assert_eq!(r.get(".be4fter/blueprint.json"), plan);
+    assert!(r.cli(&["context"], 0).contains("R001"));
+}
+
+#[test]
+fn shared_agents_use_the_default_layout_and_invalid_names_are_rejected() {
+    let r = Repo::new(false);
+    assert!(
+        r.cli(&["init", "--agent", "unknown"], 2)
+            .contains("--agent")
+    );
+    assert!(!r.file("AGENTS.md").exists());
+    for name in ["codex", "opencode", "cursor", "copilot"] {
+        r.cli(&["init", "--agent", name], 0);
+    }
+    assert!(r.file("AGENTS.md").is_file() && r.file(".agents/skills/be4fter/SKILL.md").is_file());
+    assert!(!r.file(".claude").exists() && !r.file("GEMINI.md").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn agent_setup_respects_shared_instruction_symlinks_and_refuses_external_writes() {
+    use std::os::unix::fs::symlink;
+    let r = Repo::new(false);
+    r.init();
+    symlink("AGENTS.md", r.file("CLAUDE.md")).unwrap();
+    r.cli(&["init", "--agent", "claude"], 0);
+    assert!(r.file("CLAUDE.md").is_symlink());
+    let external = r.1.path().join("external.md");
+    fs::write(&external, "Owner rules").unwrap();
+    symlink(&external, r.file("GEMINI.md")).unwrap();
+    r.cli(&["init", "--agent", "gemini"], 2);
+    assert_eq!(fs::read(external).unwrap(), b"Owner rules");
+}
+
+#[test]
 fn scoped_command_evidence_tracks_real_exits_and_source_changes() {
     let r = Repo::new(false);
     r.put("AGENTS.md", "Owner rules\r\n");

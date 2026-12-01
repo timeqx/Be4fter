@@ -25,7 +25,7 @@ From a checkout with Rust 1.89 or newer, run `cargo install --path . --locked` t
 
 | Command | Effect |
 | --- | --- |
-| `init [--goal TEXT] [--mode MODE]` | Inspect project structure, documentation, stack, Git status and candidate checks. A goal seeds a single task and requirement. |
+| `init [--goal TEXT] [--mode MODE] [--agent NAME]...` | Inspect the project and install agent instructions. A goal seeds one task and requirement. Repeat `--agent` for multiple clients. |
 | `plan`, `approve "reason"` | Review the draft, including check commands and the previous approved scope. Approval appends a dated revision. |
 | `requirement add TEXT`, `task add TEXT [--requirement ID]` | Add an observable criterion or link a task to an existing requirement. |
 | `decide "text"` | Record a local decision for the report. |

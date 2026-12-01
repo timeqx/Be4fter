@@ -143,6 +143,15 @@ fn seed(name: &str, data: &impl Serialize) -> Result<()> {
     Ok(())
 }
 
+fn seed_file(path: &str, bytes: &[u8]) -> Result<()> {
+    let path = Path::new(path);
+    ordinary_path(path)?;
+    if !path.try_exists()? {
+        atomic(path, bytes)?;
+    }
+    Ok(())
+}
+
 pub fn decision(note: &str) -> Result<()> {
     ensure!(!note.trim().is_empty(), "supply a decision");
     let path = Path::new(".be4fter/local/decisions.jsonl");
@@ -190,7 +199,7 @@ fn detect() -> Result<Value> {
         .iter()
         .filter(|n| {
             n.to_ascii_lowercase().starts_with("readme")
-                || matches!(n.as_str(), "docs" | "AGENTS.md" | "CLAUDE.md")
+                || matches!(n.as_str(), "docs" | "AGENTS.md" | "CLAUDE.md" | "GEMINI.md")
         })
         .collect();
     docs.sort();
@@ -229,14 +238,14 @@ fn detect() -> Result<Value> {
 const MARKER: &str = "<!-- be4fter:start -->";
 const INSTRUCTIONS: &str = "<!-- be4fter:start -->\n## Be4fter\n\nUse be4fter context to resume the active task. See .agents/skills/be4fter/SKILL.md for the project workflow. Review the blueprint and its verification commands with the user before recording approval. Run before and after around task edits, then check and report against the approved requirements. Ask before applying a checkpoint restore.\n<!-- be4fter:end -->\n";
 
-fn append_section(path: &Path, marker: &str, section: &str) -> Result<()> {
+fn append_section(path: &Path, markers: &[&str], section: &str) -> Result<()> {
     ordinary_path(path)?;
     let mut text = if path.try_exists()? {
         fs::read_to_string(path)?
     } else {
         String::new()
     };
-    if !text.lines().any(|line| line == marker) {
+    if !text.lines().any(|line| markers.contains(&line.trim())) {
         if !text.is_empty() {
             text.push_str("\n\n");
         }
@@ -246,7 +255,15 @@ fn append_section(path: &Path, marker: &str, section: &str) -> Result<()> {
     Ok(())
 }
 
-pub fn init(goal: Option<&str>, mode: Option<&str>) -> Result<()> {
+fn import_agent_instructions(file: &str) -> Result<()> {
+    let path = Path::new(file);
+    if path.is_file() && path.canonicalize()? == Path::new("AGENTS.md").canonicalize()? {
+        return Ok(());
+    }
+    append_section(path, &["@AGENTS.md", "@./AGENTS.md"], "@AGENTS.md\n")
+}
+
+pub fn init(goal: Option<&str>, mode: Option<&str>, agents: &[&str]) -> Result<()> {
     let config = Config {
         mode: mode.unwrap_or("auto").into(),
         ..Config::default()
@@ -286,20 +303,23 @@ pub fn init(goal: Option<&str>, mode: Option<&str>) -> Result<()> {
     seed("approvals.json", &Vec::<Approval>::new())?;
     seed("local/verification.json", &json!({}))?;
     write("local/state.json", &detection)?;
-    for (path, bytes) in [
-        (PathBuf::from(".be4fter/local/decisions.jsonl"), &b""[..]),
-        (
-            PathBuf::from(".agents/skills/be4fter/SKILL.md"),
-            include_bytes!("../skills/be4fter/SKILL.md").as_slice(),
-        ),
-    ] {
-        ordinary_path(&path)?;
-        if !path.try_exists()? {
-            atomic(&path, bytes)?;
-        }
+    seed_file(".be4fter/local/decisions.jsonl", b"")?;
+    seed_file(
+        ".agents/skills/be4fter/SKILL.md",
+        include_bytes!("../skills/be4fter/SKILL.md"),
+    )?;
+    append_section(Path::new(".be4fter/.gitignore"), &["/local/"], "/local/\n")?;
+    append_section(Path::new("AGENTS.md"), &[MARKER], INSTRUCTIONS)?;
+    if agents.contains(&"claude") {
+        import_agent_instructions("CLAUDE.md")?;
+        seed_file(
+            ".claude/skills/be4fter/SKILL.md",
+            b"---\nname: be4fter\ndescription: Resume project work and check release readiness with the Be4fter CLI.\n---\n\nRead the project's `.agents/skills/be4fter/SKILL.md` and follow its instructions, starting with `be4fter context`.\n",
+        )?;
     }
-    append_section(Path::new(".be4fter/.gitignore"), "/local/", "/local/\n")?;
-    append_section(Path::new("AGENTS.md"), MARKER, INSTRUCTIONS)?;
+    if agents.contains(&"gemini") {
+        import_agent_instructions("GEMINI.md")?;
+    }
     println!(
         "Be4fter initialized in {}\nDetected: {}\nEdit .be4fter/blueprint.json and tasks.json, then review with be4fter plan.",
         std::env::current_dir()?.display(),
