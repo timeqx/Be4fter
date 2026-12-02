@@ -31,6 +31,9 @@ pub struct Requirement {
 pub enum Phase {
     Pending,
     InProgress,
+    Blocked,
+    Skipped,
+    Cancelled,
     Done,
 }
 impl Phase {
@@ -38,6 +41,9 @@ impl Phase {
         match self {
             Self::Pending => "pending",
             Self::InProgress => "in progress",
+            Self::Blocked => "blocked",
+            Self::Skipped => "skipped",
+            Self::Cancelled => "cancelled",
             Self::Done => "done",
         }
     }
@@ -50,6 +56,10 @@ pub struct Task {
     pub title: String,
     pub requirements: Vec<String>,
     pub status: Phase,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub depends_on: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, PartialEq)]
@@ -140,6 +150,8 @@ impl Project {
             title: title.into(),
             requirements: vec![req.id.clone()],
             status: Phase::Pending,
+            depends_on: vec![],
+            reason: None,
         });
         crate::storage::write("tasks.json", &self.tasks)?;
         println!("Added {id} for {}.", req.id);
@@ -233,6 +245,7 @@ impl Project {
                 t.id
             );
         }
+        self.validate_dependencies()?;
         if self.mode() == "strict" {
             ensure!(
                 self.plan
@@ -254,14 +267,46 @@ impl Project {
             .position(|t| t.id == id)
             .ok_or_else(|| anyhow::anyhow!("unknown task {id}"))
     }
+    pub fn validate_dependencies(&self) -> Result<()> {
+        let mut finished = BTreeSet::new();
+        while finished.len() < self.tasks.len() {
+            let before = finished.len();
+            for task in &self.tasks {
+                if task.depends_on.iter().all(|id| finished.contains(id)) {
+                    finished.insert(task.id.clone());
+                }
+            }
+            ensure!(
+                finished.len() > before,
+                "task dependencies contain a cycle, duplicate task ID or unknown prerequisite"
+            );
+        }
+        Ok(())
+    }
+    pub fn actionable(&self, t: &Task) -> bool {
+        matches!(t.status, Phase::InProgress | Phase::Pending)
+            && t.depends_on.iter().all(|id| {
+                self.tasks
+                    .iter()
+                    .any(|dep| dep.id == *id && dep.status == Phase::Done)
+            })
+    }
     pub fn next(&self) -> Option<&Task> {
         self.tasks
             .iter()
-            .find(|t| t.status == Phase::InProgress)
-            .or_else(|| self.tasks.iter().find(|t| t.status == Phase::Pending))
+            .find(|t| t.status == Phase::InProgress && self.actionable(t))
+            .or_else(|| {
+                self.tasks
+                    .iter()
+                    .find(|t| t.status == Phase::Pending && self.actionable(t))
+            })
     }
     pub fn progress(&self) -> (usize, usize, usize) {
-        let n = self.tasks.len();
+        let n = self
+            .tasks
+            .iter()
+            .filter(|t| !matches!(t.status, Phase::Skipped | Phase::Cancelled))
+            .count();
         let done = self
             .tasks
             .iter()

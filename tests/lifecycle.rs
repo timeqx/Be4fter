@@ -229,6 +229,68 @@ fn agent_setup_respects_shared_instruction_symlinks_and_refuses_external_writes(
 }
 
 #[test]
+fn dependencies_memory_and_targeted_checks_work_across_sessions() {
+    let r = Repo::new(false);
+    r.init();
+    r.put("input", "one");
+    let mut p = r.plan();
+    p["requirements"][0]["checks"] = json!([[env!("CARGO_BIN_EXE_be4fter"), "--version"]]);
+    p["requirements"][0]["inputs"] = json!(["input"]);
+    r.set_plan(&p);
+    r.cli(&["task", "add", "Finish"], 0);
+    r.cli(&["task", "depend", "T002", "T001"], 0);
+    r.cli(&["task", "depend", "T001", "T002"], 2);
+    r.cli(&["approve", "test"], 0);
+    r.cli(&["before", "T002"], 2);
+    r.cli(&["task", "block", "T001", "Waiting on fixture"], 0);
+    assert!(r.cli(&["context"], 0).contains("Waiting on fixture"));
+    r.cli(&["task", "reopen", "T001"], 0);
+    r.cli(&["remember", "T001", "See input"], 0);
+    r.cli(&["decide", "Keep local"], 0);
+    assert!(r.cli(&["context", "T001"], 0).contains("See input"));
+    assert!(!r.cli(&["context", "T002"], 0).contains("See input"));
+    r.cli(&["before", "T001"], 0);
+    assert!(!r.cli(&["after", "T001"], 0).contains("Running ["));
+    r.cli(&["before", "T002"], 0);
+    assert!(r.cli(&["after", "T002"], 0).contains("Running ["));
+    r.put("input", "two");
+    assert!(r.cli(&["context"], 0).contains("stale R001"));
+    r.cli(&["check", "--requirement", "missing"], 2);
+    assert!(r.cli(&["check", "--stale"], 0).contains("R001 [pass]"));
+    assert!(!r.cli(&["check", "--stale"], 0).contains("Running ["));
+    r.cli(&["check", "--requirement", "R001"], 0);
+    r.cli(&["task", "reopen", "T002"], 0);
+    r.cli(&["task", "cancel", "T002", "superseded"], 0);
+    r.cli(&["before", "T002"], 2);
+    r.cli(&["task", "reopen", "T002"], 0);
+    r.cli(&["task", "skip", "T002", "deferred"], 0);
+}
+
+#[test]
+fn selective_restore_protects_neighboring_changes_and_stage() {
+    let r = Repo::new(true);
+    fs::create_dir(r.file("src")).unwrap();
+    r.put("src/file", "old");
+    r.put("src2", "keep");
+    r.init();
+    r.put("src/file", "new");
+    r.put("src/extra", "extra");
+    r.put("src2", "keep this edit");
+    r.git(&["add", "src/file"]);
+    let index = r.get(".git/index");
+    let preview = r.cli(&["restore", "cp-001", "--file", "src", "--preview"], 0);
+    assert!(preview.contains("src/file") && !preview.contains("src2"));
+    r.cli(&["restore", "cp-001", "--apply", "--file", "src/file"], 0);
+    assert_eq!(r.get("src/file"), b"old");
+    assert!(r.file("src/extra").exists());
+    r.cli(&["restore", "cp-001", "--file", "src", "--apply"], 0);
+    assert!(!r.file("src/extra").exists());
+    assert_eq!(r.get("src2"), b"keep this edit");
+    assert_eq!(index, r.get(".git/index"));
+    r.cli(&["restore", "cp-001", "--file", "../src", "--apply"], 2);
+}
+
+#[test]
 fn scoped_command_evidence_tracks_real_exits_and_source_changes() {
     let r = Repo::new(false);
     r.put("AGENTS.md", "Owner rules\r\n");

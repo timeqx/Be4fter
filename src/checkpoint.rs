@@ -267,7 +267,10 @@ fn restore_blob(path: &str, blob: &Blob, previous: Option<&Blob>) -> Result<()> 
     Ok(())
 }
 
-pub fn restore(id: &str, apply: bool, keep: usize) -> Result<()> {
+pub fn restore(id: &str, apply: bool, keep: usize, selected: Option<&str>) -> Result<()> {
+    if let Some(path) = selected {
+        crate::files::allowed_restore(path)?;
+    }
     let point = lookup(Some(id))?;
     let tree = snapshot()?;
     let current = entries(&tree)?;
@@ -275,6 +278,7 @@ pub fn restore(id: &str, apply: bool, keep: usize) -> Result<()> {
     let paths: BTreeSet<_> = current
         .keys()
         .chain(target.keys())
+        .filter(|p| selected.is_none_or(|s| Path::new(p).starts_with(s)))
         .filter(|p| current.get(*p) != target.get(*p))
         .collect();
     if paths.is_empty() {
@@ -291,7 +295,7 @@ pub fn restore(id: &str, apply: bool, keep: usize) -> Result<()> {
         check_destination(path, current.get(*path))?;
     }
     if !apply {
-        println!("Preview only. Apply these changes with restore {id} --apply.");
+        println!("Preview only. Apply with the same selection and --apply.");
         return Ok(());
     }
     let backup = record(&tree, &format!("Before restoring {id}"), keep)?;

@@ -154,12 +154,14 @@ fn seed_file(path: &str, bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
-pub fn decision(note: &str) -> Result<()> {
+pub fn decision(note: &str, task: Option<&str>) -> Result<()> {
     ensure!(!note.trim().is_empty(), "supply a decision");
     let path = Path::new(".be4fter/local/decisions.jsonl");
     ordinary_path(path)?;
     let mut data = fs::read(path)?;
-    data.extend(serde_json::to_vec(&json!({"time":now(), "decision":note}))?);
+    data.extend(serde_json::to_vec(
+        &json!({"time":now(), "decision":note, "task":task}),
+    )?);
     data.push(b'\n');
     atomic(path, &data)
 }
@@ -296,6 +298,8 @@ pub fn init(goal: Option<&str>, mode: Option<&str>, agents: &[&str]) -> Result<(
             title: goal.into(),
             requirements: vec!["R001".into()],
             status: Phase::Pending,
+            depends_on: vec![],
+            reason: None,
         });
     }
     let detection = detect()?;

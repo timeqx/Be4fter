@@ -195,10 +195,15 @@ pub fn review(project: &Project, id: &str, outcome: &str, path: &str) -> Result<
     Ok(())
 }
 
-pub fn report(project: &Project, detailed: bool) -> Result<bool> {
+pub struct Row<'a> {
+    pub requirement: &'a Requirement,
+    pub state: &'static str,
+    pub details: String,
+}
+
+pub fn rows(project: &Project, detailed: bool) -> Result<Vec<Row<'_>>> {
     let records: Records = read(FILE)?;
     let mut sources = None;
-    let mut passed = 0;
     let approved = project.approved();
     let trusted = approved && crate::storage::checks_trusted(&project.plan)?;
     let valid = project.validate();
@@ -233,15 +238,26 @@ pub fn report(project: &Project, detailed: bool) -> Result<bool> {
                 if !source_current || !artifact_current {
                     "stale"
                 } else if e.pass {
-                    passed += 1;
                     "pass"
                 } else {
                     "fail"
                 }
             }
         };
-        rows.push(format!("- [{}] {} {}{}", state, r.id, r.title, details));
+        rows.push(Row {
+            requirement: r,
+            state,
+            details,
+        });
     }
+    Ok(rows)
+}
+
+pub fn report(project: &Project, detailed: bool) -> Result<bool> {
+    let rows = rows(project, detailed)?;
+    let passed = rows.iter().filter(|r| r.state == "pass").count();
+    let approved = project.approved();
+    let valid = project.validate();
     let (done, total, percent) = project.progress();
     let reqs = project.plan.requirements.len();
     let ready =
@@ -267,8 +283,11 @@ pub fn report(project: &Project, detailed: bool) -> Result<bool> {
             println!("- [{}] {} {}", t.status.label(), t.id, t.title);
         }
         println!("\n## Requirement evidence\n");
-        for line in rows {
-            println!("{line}");
+        for row in rows {
+            println!(
+                "- [{}] {} {}{}",
+                row.state, row.requirement.id, row.requirement.title, row.details
+            );
         }
         if !project.approvals.is_empty() {
             println!("\n## Scope decisions\n");
