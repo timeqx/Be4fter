@@ -62,5 +62,13 @@
       "R001"
     ],
     "status": "done"
+  },
+  {
+    "id": "T009",
+    "title": "Present the v0.4.0 release and its verified workflow",
+    "requirements": [
+      "R003"
+    ],
+    "status": "done"
   }
 ]
