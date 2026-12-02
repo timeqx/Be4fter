@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.4.1 (unreleased)
+## 0.4.1
 
 - Added a two-command quick workflow and bounded large handoffs with a full-context option.
 - Reused unchanged checkpoint objects and made read-only handoffs work with protected Git metadata.

@@ -78,5 +78,13 @@
       "R001"
     ],
     "status": "done"
+  },
+  {
+    "id": "T011",
+    "title": "Publish the three verified Be4fter packages with one command",
+    "requirements": [
+      "R002"
+    ],
+    "status": "done"
   }
 ]
