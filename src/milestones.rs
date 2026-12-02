@@ -78,36 +78,53 @@ pub fn archive(p: &Project) -> Result<()> {
 }
 pub fn start(name: &str) -> Result<()> {
     validate(name)?;
-    if pending()? {
+    let old = active()?;
+    let resuming = pending()?;
+    if resuming {
         ensure!(
             read::<String>(PENDING)? == name,
             "resume the interrupted milestone using its original name"
         );
-    } else {
-        let old = active()?;
+        if old == name {
+            // The active name is written last. Only journal cleanup was interrupted.
+            fs::remove_file(Path::new(storage::DIR).join(PENDING))?;
+            println!("Started {name}.");
+            return Ok(());
+        }
+    }
+    ensure!(
+        !name.eq_ignore_ascii_case(&old) && !exists(&format!("milestones/archive-{name}.json"))?,
+        "milestone name already used"
+    );
+    let draft = Blueprint {
+        goal: name.into(),
+        ..Default::default()
+    };
+    let archived: Value = read(&format!("milestones/archive-{old}.json"))?;
+    let local: Value = read(&format!("local/milestones/archive-{old}.json"))?;
+    let current = snapshot(&Project::load()?);
+    let local_now = evidence()?;
+    for (field, live, previous, reset) in [
+        ("blueprint", &current, &archived, json!(draft)),
+        ("tasks", &current, &archived, json!([])),
+        ("approvals", &current, &archived, json!([])),
+        ("verification", &local_now, &local, json!({})),
+        ("decisions", &local_now, &local, json!("")),
+    ] {
         ensure!(
-            !name.eq_ignore_ascii_case(&old)
-                && !exists(&format!("milestones/archive-{name}.json"))?,
-            "milestone name already used"
+            previous.get(field).is_some()
+                && (live[field] == previous[field] || (resuming && live[field] == reset)),
+            "{field} changed after archiving; preserve the edits before starting a new milestone"
         );
-        ensure!(
-            read::<Value>(&format!("milestones/archive-{old}.json"))?
-                == snapshot(&Project::load()?),
-            "archive the current plan before starting a new milestone"
-        );
-        ensure!(
-            read::<Value>(&format!("local/milestones/archive-{old}.json"))? == evidence()?,
-            "local evidence changed after archiving"
-        );
+    }
+    ensure!(
+        current["config"] == archived["config"],
+        "configuration changed after archiving"
+    );
+    if !resuming {
         write(PENDING, &name)?;
     }
-    write(
-        "blueprint.json",
-        &Blueprint {
-            goal: name.into(),
-            ..Default::default()
-        },
-    )?;
+    write("blueprint.json", &draft)?;
     for file in ["tasks.json", "approvals.json"] {
         write(file, &json!([]))?;
     }

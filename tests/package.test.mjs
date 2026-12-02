@@ -9,6 +9,21 @@ import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
 
+test('partial staging directs maintainers to the verified release archive', () => {
+  const scratch = mkdtempSync(join(tmpdir(), 'be4fter-partial-'));
+  try {
+    mkdirSync(join(scratch, 'npm'));
+    const stage = join(scratch, 'npm', 'stage.mjs');
+    copyFileSync(join(root, 'npm', 'stage.mjs'), stage);
+    const result = spawnSync(process.execPath, [stage, '--check-all'], { encoding: 'utf8' });
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /be4fter-npm artifact/);
+    assert.match(result.stderr, /host binary/);
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+});
+
 test('installed npm tarball runs the example through the public CLI', () => {
   const scratch = mkdtempSync(join(tmpdir(), 'be4fter-package-'));
   const project = join(scratch, 'consumer');

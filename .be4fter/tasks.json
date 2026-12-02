@@ -54,5 +54,13 @@
       "R001"
     ],
     "status": "done"
+  },
+  {
+    "id": "T008",
+    "title": "Verify the v0.4 reliability roadmap",
+    "requirements": [
+      "R001"
+    ],
+    "status": "done"
   }
 ]
