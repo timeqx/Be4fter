@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.0
+
+- Added milestone archives, on-demand requirement audits, structured and compact output, bounded verification, and project maintenance commands.
+
 ## 0.2.0
 
 - Added task dependencies, blocked and reopened work, task memories, selective restore, and targeted verification.

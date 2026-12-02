@@ -67,12 +67,24 @@ pub struct Task {
 pub struct Config {
     pub mode: String,
     pub keep_checkpoints: usize,
+    #[serde(default = "default_timeout")]
+    pub check_timeout_secs: u64,
+    #[serde(default = "default_log_limit")]
+    pub check_output_bytes: usize,
+}
+fn default_timeout() -> u64 {
+    300
+}
+fn default_log_limit() -> usize {
+    8192
 }
 impl Default for Config {
     fn default() -> Self {
         Self {
             mode: "auto".into(),
             keep_checkpoints: 20,
+            check_timeout_secs: default_timeout(),
+            check_output_bytes: default_log_limit(),
         }
     }
 }
@@ -175,6 +187,14 @@ impl Project {
                 "auto" | "quick" | "standard" | "strict"
             ),
             "unknown workflow mode"
+        );
+        ensure!(
+            (1..=86400).contains(&s.config.check_timeout_secs),
+            "check_timeout_secs must be 1..86400"
+        );
+        ensure!(
+            s.config.check_output_bytes <= 1048576,
+            "check_output_bytes exceeds 1 MiB"
         );
         Ok(s)
     }

@@ -67,7 +67,7 @@ impl Sources {
     }
 }
 
-fn execute(argv: &[String]) -> (bool, String) {
+fn execute(argv: &[String], config: &crate::model::Config) -> (bool, String) {
     let mut program = argv[0].as_str();
     if cfg!(windows) && program == "npm" {
         program = "npm.cmd";
@@ -77,8 +77,11 @@ fn execute(argv: &[String]) -> (bool, String) {
         serde_json::to_string(argv).unwrap_or_default()
     );
     let description = format!("{argv:?}");
-    match Command::new(program).args(&argv[1..]).status() {
-        Ok(status) => (status.success(), format!("{description} -> {status}")),
+    match crate::runner::capture(Command::new(program).args(&argv[1..]), config) {
+        Ok((passed, detail)) => {
+            println!("{detail}");
+            (passed, format!("{description} -> {detail}"))
+        }
         Err(err) => (false, format!("{description} -> {err}")),
     }
 }
@@ -98,6 +101,7 @@ pub fn run(project: &Project, ids: Option<&[String]>) -> Result<bool> {
         crate::storage::checks_trusted(&project.plan)?,
         "checks need local approval in this checkout; review the plan and its project scripts, then run be4fter approve REASON"
     );
+    crate::storage::warn_script_changes(&project.plan)?;
     let mut records: Records = read(FILE)?;
     for r in &reqs {
         records.remove(&r.id);
@@ -112,7 +116,11 @@ pub fn run(project: &Project, ids: Option<&[String]>) -> Result<bool> {
     }
     let mut passed = true;
     for (req, digest) in results {
-        let runs: Vec<_> = req.checks.iter().map(|argv| execute(argv)).collect();
+        let runs: Vec<_> = req
+            .checks
+            .iter()
+            .map(|argv| execute(argv, &project.config))
+            .collect();
         let ok = runs.iter().all(|(ok, _)| *ok);
         passed &= ok;
         records.insert(
@@ -253,6 +261,37 @@ pub fn rows(project: &Project, detailed: bool) -> Result<Vec<Row<'_>>> {
     Ok(rows)
 }
 
+pub fn audit(project: &Project) -> Result<()> {
+    for row in rows(project, true)? {
+        let r = row.requirement;
+        println!(
+            "{} [{}] {}\n  Criterion: {}\n  Inputs: {:?}\n  Checks: {:?}{}",
+            r.id, row.state, r.title, r.criterion, r.inputs, r.checks, row.details
+        );
+    }
+    println!(
+        "Inspect implementation and test coverage for each criterion. Record subjective evidence only after human review."
+    );
+    Ok(())
+}
+pub fn json_status(project: &Project) -> Result<()> {
+    let rows = rows(project, false)?;
+    let (done, total, percent) = project.progress();
+    let approved = project.approved();
+    let valid = project.validate();
+    let verified = rows.iter().filter(|r| r.state == "pass").count();
+    println!(
+        "{}",
+        serde_json::json!({
+            "schema_version":1,"goal":project.plan.goal,"mode":project.mode(),"approved":approved,
+            "tasks":project.tasks,"progress":{"done":done,"total":total,"percent":percent},
+            "requirements":rows.iter().map(|r|serde_json::json!({"id":r.requirement.id,"state":r.state})).collect::<Vec<_>>(),
+            "verified":verified,"ready":approved&&valid.is_ok()&&total>0&&done==total&&!rows.is_empty()&&verified==rows.len(),
+            "validation_error":valid.err().map(|e|e.to_string()),
+        })
+    );
+    Ok(())
+}
 pub fn report(project: &Project, detailed: bool) -> Result<bool> {
     let rows = rows(project, detailed)?;
     let passed = rows.iter().filter(|r| r.state == "pass").count();
