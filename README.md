@@ -50,5 +50,5 @@ On the greeting fixture, `context` produced **64 tokens** and `status` produced 
 
 ## Project links
 
-[CLI reference](docs/cli.md) · [Be4fter’s own release blueprint](.be4fter/blueprint.json) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Share image](docs/social-preview.png)
+[Repository benchmarks and live agent results](docs/reliability.md) · [CLI reference](docs/cli.md) · [Be4fter’s own release blueprint](.be4fter/blueprint.json) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Share image](docs/social-preview.png)
 

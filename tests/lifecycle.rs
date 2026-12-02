@@ -370,6 +370,72 @@ fn check_output_is_bounded_and_script_changes_are_visible() {
 }
 
 #[test]
+fn legacy_v01_files_and_local_approval_survive_an_upgrade() {
+    let r = Repo::new(true);
+    r.init();
+    let mut plan = r.plan();
+    plan["requirements"][0]["checks"] = json!([[env!("CARGO_BIN_EXE_be4fter"), "--version"]]);
+    r.set_plan(&plan);
+    r.put(
+        ".be4fter/tasks.json",
+        br#"[{"id":"T001","title":"Legacy task","requirements":["R001"],"status":"pending"}]"#,
+    );
+    r.put(
+        ".be4fter/config.json",
+        br#"{"mode":"strict","keep_checkpoints":2}"#,
+    );
+    r.cli(&["approve", "Existing checkout"], 0);
+    fs::remove_file(r.file(".be4fter/local/approved-scripts.json")).unwrap();
+    let approvals = r.get(".be4fter/approvals.json");
+    let trust = r.get(".git/be4fter-command-approval");
+    assert_eq!(trust.len(), 32);
+    r.cli(&["init"], 0);
+    r.cli(&["upgrade"], 0);
+    assert_eq!(r.get(".be4fter/approvals.json"), approvals);
+    assert_eq!(r.get(".git/be4fter-command-approval"), trust);
+    r.cli(&["before", "T001"], 0);
+    assert!(r.cli(&["after", "T001"], 0).contains("no script baseline"));
+    let state: Value = serde_json::from_str(&r.cli(&["status", "--json"], 0)).unwrap();
+    assert_eq!(state["ready"], true);
+}
+
+#[test]
+fn interrupted_milestone_can_resume_only_the_named_transition() {
+    let r = Repo::new(true);
+    r.put("work.txt", "before");
+    r.init();
+    r.cli(&["approve", "Manual criterion"], 0);
+    r.cli(&["before", "T001"], 0);
+    r.cli(&["after", "T001"], 0);
+    r.cli(&["review", "R001", "pass", "work.txt"], 0);
+    r.cli(&["milestone", "archive"], 0);
+    let archive = r.get(".be4fter/milestones/archive-initial.json");
+    r.put(".be4fter/local/milestone-start.json", br#""v2""#);
+    r.put(".be4fter/tasks.json", b"[]");
+    assert!(r.cli(&["check"], 2).contains("interrupted"));
+    r.cli(&["milestone", "start", "other"], 2);
+    r.put(".be4fter/local/decisions.jsonl", "unarchived decision\n");
+    assert!(
+        r.cli(&["milestone", "start", "v2"], 2)
+            .contains("decisions changed")
+    );
+    assert_eq!(
+        r.get(".be4fter/local/decisions.jsonl"),
+        b"unarchived decision\n"
+    );
+    r.put(".be4fter/local/decisions.jsonl", "");
+    assert!(
+        r.cli(&["milestone", "start", "v2"], 0)
+            .contains("Started v2")
+    );
+    assert_eq!(r.get(".be4fter/milestones/archive-initial.json"), archive);
+    assert!(!r.file(".be4fter/local/milestone-start.json").exists());
+    r.put("work.txt", "after");
+    r.cli(&["restore", "cp-001", "--file", "work.txt", "--apply"], 0);
+    assert_eq!(r.get("work.txt"), b"before");
+}
+
+#[test]
 fn scoped_command_evidence_tracks_real_exits_and_source_changes() {
     let r = Repo::new(false);
     r.put("AGENTS.md", "Owner rules\r\n");

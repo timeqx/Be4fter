@@ -25,6 +25,8 @@ The `--agent` option is available starting in v0.1.1. In your project, run `be4f
 | OpenCode 2.0.26 (v0.1.0) | A fresh greeting repository was initialized with a draft blueprint. OpenCode loaded the installed `be4fter` skill through its skill tool and ran `context` and `status` through its shell tool. It correctly reported T001, R001, and a release that was not ready. |
 | Cursor and Copilot cloud coding agent | Their documented discovery paths match the generated files. A live session for each remains unverified. |
 
+The v0.4 greeting trial exercised implementation, checkpoints and verification in OpenCode. The separate isolated Codex CLI trial was blocked by Windows shell permissions. [Paired session results and token counts](reliability.md)
+
 To repeat the read-only smoke test, put the binary on the client's PATH, initialize a disposable repository with `be4fter init --goal "Display a greeting"`, and start a new client session there. Ask it to use the project skill and report the current task, requirement, and readiness. Check the tool trace for the skill read and command results.
 
 In Claude Code, invoke `/be4fter`. In Gemini CLI, check `/skills list` and `/memory show` to inspect the skill and imported instructions.

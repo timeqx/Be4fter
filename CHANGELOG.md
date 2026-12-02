@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0
+
+- Added reproducible repository benchmarks and ordinary-versus-Be4fter agent trials. [Measurements and limitations](docs/reliability.md)
+- Tested upgrades from v0.1 and interrupted milestone rollover. Retrying a rollover now detects edits made after interruption and preserves them for recovery.
+- Updated the incomplete npm staging error to identify the verified six-platform archive.
+
 ## 0.3.0
 
 - Added milestone archives, on-demand requirement audits, structured and compact output, bounded verification, and project maintenance commands.

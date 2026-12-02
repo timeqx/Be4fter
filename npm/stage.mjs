@@ -18,7 +18,10 @@ for (const target of flag === '--check-all' ? targets : [host]) {
     try {
       accessSync(dest, !target.startsWith('win32-') && process.platform !== 'win32' ? constants.X_OK : constants.R_OK);
     } catch {
-      throw new Error('Missing or non-executable ' + target + ' binary. Build and stage the native artifacts before packaging.');
+      const hint = flag === '--check-all'
+        ? 'For a public release, publish the verified be4fter-<version>.tgz from the CI be4fter-npm artifact. npm run build stages only the host binary.'
+        : 'Run npm run build on this platform before packing.';
+      throw new Error('Missing or non-executable ' + target + ' binary. ' + hint);
     }
   }
 }
