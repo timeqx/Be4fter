@@ -19,14 +19,14 @@ const HELP: &str = "Be4fter — local project memory and verification
   task add TEXT [--requirement ID]  Link a new task to a requirement
   task block|skip|cancel TASK REASON | task reopen TASK
   task depend|undepend TASK PREREQUISITE
-  remember TASK TEXT | context [TASK]
+  remember TASK TEXT | context [TASK] [--full]
   restore ID --file PATH [--preview|--apply]
   check --requirement ID | check --stale
   milestone archive | milestone start NAME\n  audit | status --json | report --compact | history --limit N | diff [ID] --stat\n  doctor | upgrade | uninstall [--preview|--apply]\n  plan                          Show draft, linked tasks and check commands
   approve REASON                Record a reviewed blueprint revision
   decide TEXT                   Record a project decision
   status | next | context       Show progress or the next task
-  before TASK | after TASK      Start or finish a task, with Git checkpoints
+  before [TASK] | after [TASK]  Omit TASK in a single-task quick project
   checkpoint LABEL | history    Save or list recovery points
   diff [ID]                     Compare a checkpoint to working files
   restore ID --preview          Preview file creations, replacements and removals
@@ -85,7 +85,18 @@ fn bounded(s: &str, limit: usize) -> String {
     text
 }
 
-fn context(p: &Project, id: Option<&str>) -> Result<()> {
+fn context(p: &Project, id: Option<&str>, full: bool) -> Result<()> {
+    let limit = if full { usize::MAX } else { 3 };
+    let abbreviated = std::cell::Cell::new(false);
+    let excerpt = |s: &str, max| {
+        if full {
+            return s.to_owned();
+        }
+        if s.chars().nth(max).is_some() {
+            abbreviated.set(true);
+        }
+        bounded(s, max)
+    };
     let selected = match id {
         Some(id) => Some(&p.tasks[p.task(id)?]),
         None => p.next(),
@@ -98,40 +109,49 @@ fn context(p: &Project, id: Option<&str>) -> Result<()> {
         "BE4FTER | {percent}% complete | {} | {}\nGoal: {}",
         p.mode(),
         if p.approved() { "approved" } else { "draft" },
-        bounded(&p.plan.goal, 180)
+        excerpt(&p.plan.goal, 180)
     );
     if let Some(t) = selected {
-        println!("Current task: {} — {}", t.id, bounded(&t.title, 120));
+        println!("Current task: {} — {}", t.id, excerpt(&t.title, 120));
         println!("State: {}", t.status.label());
         if !t.depends_on.is_empty() {
-            println!("Depends on: {}", t.depends_on.join(", "));
+            println!("Depends on: {}", excerpt(&t.depends_on.join(", "), 140));
         }
         for r in p
             .plan
             .requirements
             .iter()
             .filter(|r| t.requirements.contains(&r.id))
-            .take(3)
+            .take(limit)
         {
-            println!("{}: {}", r.id, bounded(&r.criterion, 140));
+            println!("{}: {}", r.id, excerpt(&r.criterion, 140));
         }
-        if t.requirements.len() > 3 {
+        if t.requirements.len() > limit {
             println!("See plan for remaining criteria.");
         }
         if let Some(next) = p.tasks.iter().find(|n| n.id != t.id && p.actionable(n)) {
-            println!("Next task: {} — {}", next.id, bounded(&next.title, 80));
+            println!("Next task: {} — {}", next.id, excerpt(&next.title, 80));
         }
     } else {
         println!("No actionable task.");
     }
+    let mut blocked = 0;
     for task in &p.tasks {
         if task.status == Phase::Blocked || (task.status == Phase::Pending && !p.actionable(task)) {
+            blocked += 1;
+            if blocked > limit && Some(task.id.as_str()) != id {
+                continue;
+            }
             println!(
-                "Blocked: {} â€” {}",
+                "Blocked: {} — {}",
                 task.id,
-                task.reason
-                    .clone()
-                    .unwrap_or_else(|| task.depends_on.join(", "))
+                excerpt(
+                    &task
+                        .reason
+                        .clone()
+                        .unwrap_or_else(|| task.depends_on.join(", ")),
+                    140
+                )
             );
         }
     }
@@ -145,9 +165,9 @@ fn context(p: &Project, id: Option<&str>) -> Result<()> {
             notes.push(format!(
                 "{}: {}",
                 if task.is_some() { "Memory" } else { "Decision" },
-                bounded(entry["decision"].as_str().unwrap_or(""), 200)
+                excerpt(entry["decision"].as_str().unwrap_or(""), 200)
             ));
-            if notes.len() == 3 {
+            if notes.len() == limit {
                 break;
             }
         }
@@ -160,7 +180,7 @@ fn context(p: &Project, id: Option<&str>) -> Result<()> {
         .filter(|r| {
             r.state != "pass" && (selected.is_none() || r.state == "stale" || r.state == "fail")
         })
-        .take(3)
+        .take(limit)
     {
         let r = row.requirement;
         let action = if r.checks.is_empty() {
@@ -170,8 +190,15 @@ fn context(p: &Project, id: Option<&str>) -> Result<()> {
         };
         println!("{} {}: be4fter {}", row.state, r.id, action);
     }
-    for constraint in &p.plan.constraints {
-        println!("Constraint: {constraint}");
+    for constraint in p.plan.constraints.iter().take(limit) {
+        println!("Constraint: {}", excerpt(constraint, 160));
+    }
+    if !full && (blocked > limit || p.plan.constraints.len() > limit || abbreviated.get()) {
+        println!(
+            "Full blockers and constraints: be4fter context --full ({} blocked, {} constraints)",
+            blocked,
+            p.plan.constraints.len()
+        );
     }
     Ok(())
 }
@@ -192,7 +219,11 @@ fn run() -> Result<bool> {
     }
     let init = args[0] == "init";
     storage::locate(init)?;
-    let (_checkout_lock, project_lock) = storage::lock(init)?;
+    let read_only = matches!(
+        args[0],
+        "context" | "status" | "plan" | "report" | "audit" | "doctor" | "history" | "next"
+    );
+    let (_checkout_lock, project_lock) = storage::lock(init, read_only)?;
     if let ["milestone", "start", name] = args.as_slice() {
         milestones::start(name)?;
         return Ok(true);
@@ -213,6 +244,17 @@ fn run() -> Result<bool> {
         return Ok(true);
     }
     let mut p = Project::load()?;
+    let implicit = matches!(args.as_slice(), ["before" | "after"]);
+    let quick_id;
+    let mut args = args;
+    if implicit {
+        ensure!(
+            p.mode() == "quick" && p.tasks.len() == 1,
+            "specify a task ID outside a single-task quick project"
+        );
+        quick_id = p.tasks[0].id.clone();
+        args.push(&quick_id);
+    }
     match args.as_slice() {
         ["requirement", "add", text] => p.add_requirement(text)?,
         ["task", "add", text] => p.add_task(text, None)?,
@@ -313,8 +355,10 @@ fn run() -> Result<bool> {
         ["report"] => {
             verify::report(&p, true)?;
         }
-        ["context"] => context(&p, None)?,
-        ["context", id] => context(&p, Some(id))?,
+        ["context"] => context(&p, None, false)?,
+        ["context", "--full"] => context(&p, None, true)?,
+        ["context", id, "--full"] => context(&p, Some(id), true)?,
+        ["context", id] => context(&p, Some(id), false)?,
         ["next"] => match p.next() {
             Some(t) => println!(
                 "{} [{}] {} ({})",
@@ -337,7 +381,11 @@ fn run() -> Result<bool> {
                 p.tasks[i].status = Phase::InProgress;
                 storage::write("tasks.json", &p.tasks)?;
             }
-            println!("{id} in progress.");
+            if implicit {
+                context(&p, Some(id), false)?;
+            } else {
+                println!("{id} in progress.");
+            }
         }
         ["after", id] => {
             p.require_approved()?;
@@ -366,7 +414,7 @@ fn run() -> Result<bool> {
                     })
                     .cloned()
                     .collect();
-                if !verify::run(&p, Some(&checks))? {
+                if !verify::run(&p, Some(&checks), implicit)? {
                     eprintln!(
                         "{id} remains in progress. See be4fter report for the check results."
                     );
@@ -376,7 +424,11 @@ fn run() -> Result<bool> {
                 p.tasks[i].status = Phase::Done;
                 storage::write("tasks.json", &p.tasks)?;
             }
-            println!("{id} done. See status for requirement verification.");
+            if implicit {
+                verify::report(&p, false)?;
+            } else {
+                println!("{id} done. See status for requirement verification.");
+            }
         }
         ["history"] => checkpoint::history(usize::MAX)?,
         ["checkpoint", label] => checkpoint::checkpoint(label, p.config.keep_checkpoints)?,
@@ -427,7 +479,7 @@ fn run() -> Result<bool> {
                 args[1] == "--stale" || !ids.is_empty(),
                 "unknown requirement"
             );
-            verify::run(&p, Some(&ids))?;
+            verify::run(&p, Some(&ids), false)?;
             let mut ok = true;
             for row in verify::rows(&p, false)?
                 .into_iter()
@@ -439,7 +491,7 @@ fn run() -> Result<bool> {
             return Ok(ok);
         }
         ["check"] => {
-            let ok = verify::run(&p, None)?;
+            let ok = verify::run(&p, None, false)?;
             return Ok(verify::report(&p, true)? && ok);
         }
         _ => bail!("unrecognized command or arguments\n{HELP}"),

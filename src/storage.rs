@@ -44,28 +44,34 @@ pub fn locate(init: bool) -> Result<()> {
     Ok(())
 }
 
-pub fn lock(init: bool) -> Result<(File, File)> {
+pub fn lock(init: bool, read_only: bool) -> Result<(File, File)> {
     // Keep the checkout locked while uninstall moves the directory containing the legacy lock.
     let outer_path = trust_path()?.with_extension("operation-lock");
     ordinary_path(&outer_path)?;
     fs::create_dir_all(outer_path.parent().context("missing lock directory")?)?;
-    let outer = lock_file(&outer_path)?;
+    let outer = lock_file(&outer_path, read_only)?;
     let local = Path::new(".be4fter/local");
     ordinary_path(local)?;
     if init {
         fs::create_dir_all(local)?;
     }
-    Ok((outer, lock_file(&local.join("project.lock"))?))
+    Ok((outer, lock_file(&local.join("project.lock"), read_only)?))
 }
-fn lock_file(path: &Path) -> Result<File> {
+fn lock_file(path: &Path, read_only: bool) -> Result<File> {
     ordinary_path(path)?;
+    if read_only && path.try_exists()? {
+        let f = File::open(path)?;
+        f.try_lock_shared()
+            .context("another Be4fter operation is active; retry when it finishes")?;
+        return Ok(f);
+    }
     let f = File::options()
         .read(true)
         .write(true)
         .create(true)
         .truncate(false)
         .open(path)
-        .context("opening project lock; initialize this checkout with be4fter init")?;
+        .with_context(|| format!("opening project lock {}; mutations require write access to the checkout and project state", path.display()))?;
     f.try_lock()
         .context("another Be4fter operation is active; retry when it finishes")?;
     Ok(f)
@@ -123,47 +129,103 @@ pub(crate) fn trust_path() -> Result<PathBuf> {
     Ok(state.join("be4fter/approvals").join(format!("{key:x}")))
 }
 
+pub type ScriptHashes = std::collections::BTreeMap<String, String>;
+const SCRIPT_BASELINE: &str = "local/approved-scripts.json";
+
+fn approval_digest(plan: &Blueprint, baseline: &ScriptHashes) -> Result<Vec<u8>> {
+    let encoded = if plan.requirements.iter().any(|r| r.sensitive) {
+        serde_json::to_vec(&(plan, baseline))?
+    } else {
+        serde_json::to_vec(plan)?
+    };
+    Ok(Sha256::digest(encoded).to_vec())
+}
+
 pub fn trust_checks(plan: &Blueprint) -> Result<()> {
     if plan.requirements.iter().any(|r| !r.checks.is_empty()) {
-        write("local/approved-scripts.json", &script_hashes(plan)?)?;
-        atomic(&trust_path()?, &Sha256::digest(serde_json::to_vec(plan)?))?;
+        let baseline = script_hashes(plan)?;
+        write(SCRIPT_BASELINE, &baseline)?;
+        atomic(&trust_path()?, &approval_digest(plan, &baseline)?)?;
     }
     Ok(())
 }
 
-pub fn checks_trusted(plan: &Blueprint) -> Result<bool> {
+pub fn local_approval(plan: &Blueprint) -> Result<Option<ScriptHashes>> {
+    let mut baseline = ScriptHashes::new();
     if plan.requirements.iter().all(|r| r.checks.is_empty()) {
-        return Ok(true);
+        return Ok(Some(baseline));
     }
     let path = trust_path()?;
     ordinary_path(&path)?;
-    match fs::read(path) {
-        Ok(bytes) => Ok(bytes[..] == Sha256::digest(serde_json::to_vec(plan)?)[..]),
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(false),
-        Err(err) => Err(err.into()),
+    if !path.try_exists()? {
+        return Ok(None);
     }
+    if plan.requirements.iter().any(|r| r.sensitive) {
+        if !Path::new(DIR).join(SCRIPT_BASELINE).try_exists()? {
+            return Ok(None);
+        }
+        baseline = read(SCRIPT_BASELINE)?;
+    }
+    Ok((fs::read(path)? == approval_digest(plan, &baseline)?).then_some(baseline))
 }
 
-fn script_hashes(plan: &Blueprint) -> Result<std::collections::BTreeMap<String, String>> {
-    let mut scripts = std::collections::BTreeMap::new();
-    for argv in plan.requirements.iter().flat_map(|r| &r.checks) {
-        let mut paths: Vec<&str> = argv.iter().map(String::as_str).collect();
-        if matches!(paths.first(), Some(&"npm" | &"npm.cmd")) {
-            paths.push("package.json");
-        }
-        for name in paths {
-            let name = name.strip_prefix("./").unwrap_or(name);
-            if !crate::files::valid_relative(name) || crate::files::excluded(name) {
-                continue;
-            }
-            let path = Path::new(name);
-            if path.is_file() {
-                ordinary_path(path)?;
-                scripts.insert(name.into(), format!("{:x}", crate::files::file_hash(name)?));
-            }
-        }
+pub fn checks_trusted(plan: &Blueprint) -> Result<bool> {
+    Ok(local_approval(plan)?.is_some())
+}
+
+fn script_paths(argv: &[String]) -> impl Iterator<Item = String> + '_ {
+    let npm = argv
+        .first()
+        .is_some_and(|s| matches!(s.as_str(), "npm" | "npm.cmd"));
+    argv.iter()
+        .map(String::as_str)
+        .chain(npm.then_some("package.json"))
+        .map(|s| {
+            let s = if cfg!(windows) {
+                s.replace('\\', "/")
+            } else {
+                s.to_owned()
+            };
+            s.trim_start_matches("./").to_owned()
+        })
+        .filter(|s| crate::files::valid_relative(s) && !crate::files::excluded(s))
+}
+
+fn script_hash(name: &str) -> Result<Option<String>> {
+    let path = Path::new(name);
+    if !path.is_file() {
+        return Ok(None);
+    }
+    ordinary_path(path)?;
+    Ok(Some(format!("{:x}", crate::files::file_hash(name)?)))
+}
+
+fn script_hashes(plan: &Blueprint) -> Result<ScriptHashes> {
+    let mut scripts = ScriptHashes::new();
+    for req in &plan.requirements {
+        scripts.extend(requirement_scripts(req)?);
     }
     Ok(scripts)
+}
+
+pub fn requirement_scripts(req: &Requirement) -> Result<ScriptHashes> {
+    let mut hashes = ScriptHashes::new();
+    for name in req.checks.iter().flat_map(|args| script_paths(args)) {
+        if let Some(hash) = script_hash(&name)? {
+            hashes.insert(name, hash);
+        }
+    }
+    Ok(hashes)
+}
+
+pub fn sensitive_check(argv: &[String], before: &ScriptHashes) -> Result<()> {
+    for name in script_paths(argv) {
+        ensure!(
+            before.get(&name) == script_hash(&name)?.as_ref(),
+            "sensitive check input changed: {name}; review the script and run be4fter approve REASON"
+        );
+    }
+    Ok(())
 }
 
 pub fn warn_script_changes(plan: &Blueprint) -> Result<()> {
@@ -357,6 +419,7 @@ pub fn init(goal: Option<&str>, mode: Option<&str>, agents: &[&str]) -> Result<(
             criterion: goal.into(),
             inputs: vec![],
             checks: vec![],
+            sensitive: false,
         });
         tasks.push(Task {
             id: "T001".into(),

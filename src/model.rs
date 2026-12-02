@@ -22,6 +22,8 @@ pub struct Requirement {
     pub criterion: String,
     #[serde(default)]
     pub checks: Vec<Vec<String>>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub sensitive: bool,
     #[serde(default)]
     pub inputs: Vec<String>,
 }
@@ -138,6 +140,7 @@ impl Project {
             title: criterion.into(),
             criterion: criterion.into(),
             checks: vec![],
+            sensitive: false,
             inputs: vec![],
         });
         crate::storage::write("blueprint.json", &self.plan)?;

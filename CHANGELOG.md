@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.1 (unreleased)
+
+- Added a two-command quick workflow and bounded large handoffs with a full-context option.
+- Reused unchanged checkpoint objects and made read-only handoffs work with protected Git metadata.
+- Added opt-in local reapproval when sensitive check scripts change.
+- Measured fresh Codex handoffs and regression recovery with neutral prompts. [Results and limits](docs/reliability.md)
+
 ## 0.4.0
 
 - Added reproducible repository benchmarks and ordinary-versus-Be4fter agent trials. [Measurements and limitations](docs/reliability.md)

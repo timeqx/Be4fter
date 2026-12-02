@@ -71,41 +71,97 @@ fn line(cmd: &mut std::process::Command) -> Result<String> {
     Ok(String::from_utf8(output(cmd)?)?.trim_end().to_owned())
 }
 
+// Git's --stdin-paths accepts C-quoted paths, one per line, including embedded newlines.
+fn hash_paths(paths: &[String], store: bool) -> Result<Vec<String>> {
+    use std::io::Seek;
+    let mut list = tempfile::tempfile()?;
+    {
+        let mut buf = std::io::BufWriter::new(&mut list);
+        for path in paths {
+            buf.write_all(b"\"")?;
+            for &b in path.as_bytes() {
+                match b {
+                    b'"' | b'\\' => buf.write_all(&[b'\\', b])?,
+                    0..=31 | 127 => write!(buf, "\\{b:03o}")?,
+                    _ => buf.write_all(&[b])?,
+                }
+            }
+            buf.write_all(b"\"\n")?;
+        }
+        buf.flush()?;
+    }
+    list.rewind()?;
+    let mut cmd = git();
+    cmd.args(["hash-object", "--no-filters", "--stdin-paths"])
+        .stdin(list);
+    if store {
+        cmd.arg("-w");
+    }
+    let ids: Vec<_> = String::from_utf8(output(&mut cmd)?)?
+        .lines()
+        .map(str::to_owned)
+        .collect();
+    ensure!(
+        ids.len() == paths.len(),
+        "Git returned an incomplete file list"
+    );
+    Ok(ids)
+}
+
 fn snapshot() -> Result<String> {
-    ensure!(git_root()?.is_some(), "checkpoints require a Git worktree");
+    use std::io::Seek;
+    let previous = points()?.pop();
+    let paths = inventory()?;
     let scratch = tempdir()?;
     let index = scratch.path().join("index");
     let mut records = tempfile::tempfile()?;
-    let paths = inventory()?;
-    let mut remaining = paths.as_slice();
-    while !remaining.is_empty() {
-        // Bound the native command line on Windows, including quoted UTF-16 paths.
-        let mut size = 0;
-        let n = remaining
-            .iter()
-            .take(128)
-            .take_while(|p| {
-                size += p.len() + 4;
-                size <= 12000
-            })
-            .count()
-            .max(1);
-        let (batch, tail) = remaining.split_at(n);
-        let hashes = line(
-            git()
-                .args(["hash-object", "-w", "--no-filters", "--"])
-                .args(batch),
-        )?;
-        ensure!(
-            hashes.lines().count() == batch.len(),
-            "Git returned an incomplete file list"
-        );
-        for (path, oid) in batch.iter().zip(hashes.lines()) {
-            write!(records, "{} {oid}\t{path}\0", mode(&fs::metadata(path)?))?;
+    let mut old = match &previous {
+        Some(p) => entries(&p.commit)?,
+        None => Tree::new(),
+    };
+    let ids = hash_paths(&paths, previous.is_none())?;
+    let mut updates = Vec::new();
+    let mut changed = Vec::new();
+    for (path, oid) in paths.into_iter().zip(ids) {
+        let current_mode = mode(&fs::metadata(&path)?);
+        let known = old.remove(&path);
+        if let Some(prior) = &known
+            && prior.oid == oid
+            && prior.mode == current_mode
+        {
+            continue;
         }
-        remaining = tail;
+        if previous.is_some() && known.is_none_or(|b| b.oid != oid) {
+            changed.push(path.clone());
+        }
+        updates.push((path, current_mode, oid));
     }
-    use std::io::Seek;
+    if let Some(p) = &previous {
+        if updates.is_empty() && old.is_empty() {
+            return Ok(format!("{}^{{tree}}", p.commit));
+        }
+        output(
+            git()
+                .env("GIT_INDEX_FILE", &index)
+                .args(["read-tree", &p.commit]),
+        )?;
+        let zero = "0".repeat(p.commit.len());
+        for path in old.keys() {
+            write!(records, "0 {zero}\t{path}\0")?;
+        }
+    }
+    let stored = if changed.is_empty() {
+        Vec::new()
+    } else {
+        hash_paths(&changed, true)?
+    };
+    let mut written = changed.iter().zip(&stored).peekable();
+    for (path, mode, oid) in updates {
+        if let Some((p, stored_oid)) = written.next_if(|(p, _)| **p == path) {
+            ensure!(stored_oid == &oid, "file changed during checkpoint: {p}");
+        }
+        write!(records, "{mode} {oid}\t{path}\0")?;
+    }
     records.rewind()?;
     output(
         git()

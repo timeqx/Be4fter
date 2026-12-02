@@ -80,6 +80,192 @@ impl Repo {
 }
 
 #[test]
+fn quick_handoff_returns_the_task_and_finishes_with_readiness() {
+    let r = Repo::new(true);
+    r.init();
+    let mut plan = r.plan();
+    plan["requirements"][0]["checks"] = json!([[env!("CARGO_BIN_EXE_be4fter"), "--version"]]);
+    r.set_plan(&plan);
+    r.cli(&["before"], 2);
+    r.cli(&["approve", "Reviewed version check"], 0);
+    let start = r.cli(&["before"], 0);
+    assert!(start.contains("Current task: T001") && start.contains("Before T001"));
+    let done = r.cli(&["after"], 0);
+    assert!(done.contains("After T001") && done.contains("Release: ready"));
+    assert!(!done.contains("Running") && r.cli(&["report"], 0).contains("--version"));
+    assert!(!r.cli(&["after"], 0).contains("Running"));
+    r.cli(&["task", "add", "Another task"], 0);
+    assert!(r.cli(&["before"], 2).contains("specify a task ID"));
+}
+
+#[test]
+fn read_only_handoffs_share_the_existing_checkout_lock() {
+    let r = Repo::new(true);
+    r.init();
+    let path = r.file(".git/be4fter-command-approval.operation-lock");
+    let lock = fs::File::open(&path).unwrap();
+    lock.try_lock_shared().unwrap();
+    assert!(r.cli(&["context"], 0).contains("R001"));
+    assert!(
+        r.cli(&["approve", "Wait"], 2)
+            .contains("another Be4fter operation")
+    );
+    drop(lock);
+    r.cli(&["approve", "Proceed"], 0);
+}
+
+#[test]
+fn sensitive_npm_scripts_are_checked_between_commands() {
+    let r = Repo::new(true);
+    r.init();
+    r.put("source", "kept");
+    r.put("package.json", r#"{"scripts":{"test":"node test.js"}}"#);
+    r.put("test.js", "require('fs').writeFileSync('second-ran','yes')");
+    r.put(
+        "prepare.cjs",
+        "require('fs').appendFileSync('package.json', ' ')",
+    );
+    let mut plan = r.plan();
+    let req = &mut plan["requirements"][0];
+    req["checks"] = json!([["node", "prepare.cjs"], ["npm", "test"]]);
+    req["inputs"] = json!(["source"]);
+    req["sensitive"] = json!(true);
+    r.set_plan(&plan);
+    r.cli(&["approve", "Reviewed both commands"], 0);
+    assert!(
+        r.cli(&["check"], 2)
+            .contains("sensitive check input changed: package.json")
+    );
+    assert!(!r.file("second-ran").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn incremental_checkpoint_preserves_quoted_names_and_mode_changes() {
+    use std::os::unix::fs::PermissionsExt;
+    let r = Repo::new(true);
+    let name = "two \"lines\nreadme";
+    r.put(name, b"exact\r\n");
+    r.init();
+    fs::set_permissions(r.file(name), fs::Permissions::from_mode(0o755)).unwrap();
+    r.cli(&["checkpoint", "mode changed"], 0);
+    assert_eq!(
+        r.git(&["show", &format!("refs/worktree/be4fter/cp-002:{name}")]),
+        b"exact\r\n"
+    );
+    assert!(
+        r.git(&["ls-tree", "-z", "refs/worktree/be4fter/cp-002", "--", name])
+            .starts_with(b"100755 blob ")
+    );
+}
+
+#[test]
+fn large_context_exposes_omissions_and_full_constraints() {
+    let r = Repo::new(false);
+    r.init();
+    let mut plan = r.plan();
+    plan["constraints"] = json!(
+        (0..18)
+            .map(|i| format!("constraint-{i} {}", "x".repeat(900)))
+            .collect::<Vec<_>>()
+    );
+    r.set_plan(&plan);
+    let tasks: Vec<_>=(1..=20).map(|i|json!({"id":format!("T{i:03}"),"title":"Waiting","status":"blocked","requirements":["R001"],"reason":"waiting ".repeat(300)})).collect();
+    r.put(".be4fter/tasks.json", serde_json::to_vec(&tasks).unwrap());
+    let compact = r.cli(&["context", "T020"], 0);
+    assert!(
+        compact.len() < 2400
+            && compact.contains("20 blocked, 18 constraints")
+            && compact.contains("Blocked: T020")
+    );
+    assert!(!compact.contains("constraint-17") && !compact.contains("Blocked: T010"));
+    let full = r.cli(&["context", "T020", "--full"], 0);
+    assert!(
+        full.contains("constraint-17")
+            && full.contains("Blocked: T010")
+            && full.contains(&"x".repeat(900))
+    );
+}
+
+#[test]
+fn sensitive_checks_require_fresh_checkout_approval() {
+    let r = Repo::new(true);
+    r.init();
+    r.put("source", "same");
+    let mut plan = r.plan();
+    let req = &mut plan["requirements"][0];
+    req["inputs"] = json!(["source"]);
+    req["checks"] = json!([["node", "check.js"]]);
+    req["sensitive"] = json!(true);
+    r.set_plan(&plan);
+    r.put("check.js", "console.log('first')");
+    r.cli(&["approve", "Reviewed script"], 0);
+    r.cli(&["before"], 0);
+    r.cli(&["check", "--requirement", "R001"], 0);
+    r.put("check.js", "require('fs').writeFileSync('ran','yes')");
+    assert!(r.cli(&["status", "--json"], 0).contains("stale"));
+    for args in [
+        &["after"][..],
+        &["check", "--stale"],
+        &["check", "--requirement", "R001"],
+        &["check"],
+    ] {
+        assert!(r.cli(args, 2).contains("sensitive check input changed"));
+        assert!(!r.file("ran").exists());
+    }
+    let baseline = r.get(".be4fter/local/approved-scripts.json");
+    r.put(".be4fter/local/approved-scripts.json", "{}");
+    assert!(r.cli(&["after"], 2).contains("local approval"));
+    r.put(".be4fter/local/approved-scripts.json", baseline);
+    r.cli(&["approve", "Reviewed revised script"], 0);
+    assert!(r.cli(&["status", "--json"], 0).contains("stale"));
+    r.cli(&["after"], 0);
+    assert_eq!(r.get("ran"), b"yes");
+}
+
+#[test]
+fn incremental_checkpoints_capture_same_size_edits_deletions_and_raw_bytes() {
+    let r = Repo::new(true);
+    r.put("two words", "aa");
+    r.put("gone", "keep history");
+    r.init();
+    let tree = |id: &str| r.git(&["rev-parse", &format!("refs/worktree/be4fter/{id}^{{tree}}")]);
+    r.cli(&["checkpoint", "unchanged"], 0);
+    assert_eq!(tree("cp-001"), tree("cp-002"));
+    let mtime = fs::metadata(r.file("two words"))
+        .unwrap()
+        .modified()
+        .unwrap();
+    r.put("two words", "bb");
+    fs::File::options()
+        .write(true)
+        .open(r.file("two words"))
+        .unwrap()
+        .set_modified(mtime)
+        .unwrap();
+    fs::remove_file(r.file("gone")).unwrap();
+    r.put("raw.bin", [0, 255, 13, 10]);
+    r.cli(&["checkpoint", "delta"], 0);
+    assert_ne!(tree("cp-002"), tree("cp-003"));
+    assert_eq!(
+        r.git(&["show", "refs/worktree/be4fter/cp-003:two words"]),
+        b"bb"
+    );
+    assert_eq!(
+        r.git(&["show", "refs/worktree/be4fter/cp-003:raw.bin"]),
+        [0, 255, 13, 10]
+    );
+    assert!(
+        r.git(&["ls-tree", "refs/worktree/be4fter/cp-003", "gone"])
+            .is_empty()
+    );
+    assert_eq!(
+        r.git(&["show", "refs/worktree/be4fter/cp-001:gone"]),
+        b"keep history"
+    );
+}
+
+#[test]
 fn checkpoint_restore_preserves_staging_binary_data_and_ignored_files() {
     let r = Repo::new(true);
     r.put(".gitignore", "private/\nignored.txt\n");
@@ -726,6 +912,14 @@ fn checkpoint_batches_large_trees_without_collecting_credentials() {
     assert!(tree.lines().all(|p| p.starts_with("src/component-")
         || p == "AGENTS.md"
         || p == ".agents/skills/be4fter/SKILL.md"));
+    let mut plan = r.plan();
+    plan["requirements"][0]["checks"] = json!([[env!("CARGO_BIN_EXE_be4fter"), "--version"]]);
+    r.set_plan(&plan);
+    r.cli(&["approve", "Review inventory"], 0);
+    r.cli(&["before"], 0);
+    assert!(r.cli(&["after"], 0).contains("Release: ready"));
+    r.put("src/component-1000.txt", "changed");
+    assert!(r.cli(&["report"], 0).contains("[stale] R001"));
 }
 
 #[test]

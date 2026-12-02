@@ -27,6 +27,8 @@ The `--agent` option is available starting in v0.1.1. In your project, run `be4f
 
 The v0.4 greeting trial exercised implementation, checkpoints and verification in OpenCode. The separate isolated Codex CLI trial was blocked by Windows shell permissions. [Paired session results and token counts](reliability.md)
 
+In the v0.4.1 handoff trial, both Codex sessions discovered the skill from neutral prompts and passed the greeting test. Their sandbox blocked checkpoint writes. The subsequent read-only lock fix was verified directly in the sandbox. [Session results](reliability.md#two-session-codex-handoffs)
+
 To repeat the read-only smoke test, put the binary on the client's PATH, initialize a disposable repository with `be4fter init --goal "Display a greeting"`, and start a new client session there. Ask it to use the project skill and report the current task, requirement, and readiness. Check the tool trace for the skill read and command results.
 
 In Claude Code, invoke `/be4fter`. In Gemini CLI, check `/skills list` and `/memory show` to inspect the skill and imported instructions.
