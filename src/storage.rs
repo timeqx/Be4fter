@@ -44,14 +44,21 @@ pub fn locate(init: bool) -> Result<()> {
     Ok(())
 }
 
-pub fn lock(init: bool) -> Result<File> {
+pub fn lock(init: bool) -> Result<(File, File)> {
+    // Keep the checkout locked while uninstall moves the directory containing the legacy lock.
+    let outer_path = trust_path()?.with_extension("operation-lock");
+    ordinary_path(&outer_path)?;
+    fs::create_dir_all(outer_path.parent().context("missing lock directory")?)?;
+    let outer = lock_file(&outer_path)?;
     let local = Path::new(".be4fter/local");
     ordinary_path(local)?;
     if init {
         fs::create_dir_all(local)?;
     }
-    let path = local.join("project.lock");
-    ordinary_path(&path)?;
+    Ok((outer, lock_file(&local.join("project.lock"))?))
+}
+fn lock_file(path: &Path) -> Result<File> {
+    ordinary_path(path)?;
     let f = File::options()
         .read(true)
         .write(true)
@@ -71,7 +78,7 @@ pub fn read<T: DeserializeOwned>(name: &str) -> Result<T> {
         .with_context(|| format!("invalid {}", path.display()))
 }
 
-fn atomic(path: &Path, data: &[u8]) -> Result<()> {
+pub(crate) fn atomic(path: &Path, data: &[u8]) -> Result<()> {
     ordinary_path(path)?;
     let parent = path
         .parent()
@@ -94,7 +101,7 @@ pub fn write(name: &str, value: &impl Serialize) -> Result<()> {
     atomic(&Path::new(DIR).join(name), &data)
 }
 
-fn trust_path() -> Result<PathBuf> {
+pub(crate) fn trust_path() -> Result<PathBuf> {
     if git_root()?.is_some() {
         let dir = output(git().args(["rev-parse", "--absolute-git-dir"]))?;
         let dir =
@@ -118,6 +125,7 @@ fn trust_path() -> Result<PathBuf> {
 
 pub fn trust_checks(plan: &Blueprint) -> Result<()> {
     if plan.requirements.iter().any(|r| !r.checks.is_empty()) {
+        write("local/approved-scripts.json", &script_hashes(plan)?)?;
         atomic(&trust_path()?, &Sha256::digest(serde_json::to_vec(plan)?))?;
     }
     Ok(())
@@ -134,6 +142,49 @@ pub fn checks_trusted(plan: &Blueprint) -> Result<bool> {
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(false),
         Err(err) => Err(err.into()),
     }
+}
+
+fn script_hashes(plan: &Blueprint) -> Result<std::collections::BTreeMap<String, String>> {
+    let mut scripts = std::collections::BTreeMap::new();
+    for argv in plan.requirements.iter().flat_map(|r| &r.checks) {
+        let mut paths: Vec<&str> = argv.iter().map(String::as_str).collect();
+        if matches!(paths.first(), Some(&"npm" | &"npm.cmd")) {
+            paths.push("package.json");
+        }
+        for name in paths {
+            let name = name.strip_prefix("./").unwrap_or(name);
+            if !crate::files::valid_relative(name) || crate::files::excluded(name) {
+                continue;
+            }
+            let path = Path::new(name);
+            if path.is_file() {
+                ordinary_path(path)?;
+                scripts.insert(name.into(), format!("{:x}", crate::files::file_hash(name)?));
+            }
+        }
+    }
+    Ok(scripts)
+}
+
+pub fn warn_script_changes(plan: &Blueprint) -> Result<()> {
+    if !Path::new(".be4fter/local/approved-scripts.json").try_exists()? {
+        eprintln!(
+            "Existing approval has no script baseline. Review the commands and reconfirm with approve."
+        );
+        return Ok(());
+    }
+    let before: std::collections::BTreeMap<String, String> = read("local/approved-scripts.json")?;
+    let after = script_hashes(plan)?;
+    for path in before
+        .keys()
+        .chain(after.keys())
+        .collect::<std::collections::BTreeSet<_>>()
+    {
+        if before.get(path) != after.get(path) {
+            eprintln!("Warning: approved check input changed: {path}");
+        }
+    }
+    Ok(())
 }
 
 fn seed(name: &str, data: &impl Serialize) -> Result<()> {
@@ -240,7 +291,7 @@ fn detect() -> Result<Value> {
 }
 
 const MARKER: &str = "<!-- be4fter:start -->";
-const INSTRUCTIONS: &str = "<!-- be4fter:start -->\n## Be4fter\n\nUse be4fter context to resume the active task. See .agents/skills/be4fter/SKILL.md for the project workflow. Review the blueprint and its verification commands with the user before recording approval. Run before and after around task edits, then check and report against the approved requirements. Ask before applying a checkpoint restore.\n<!-- be4fter:end -->\n";
+pub(crate) const INSTRUCTIONS: &str = "<!-- be4fter:start -->\n## Be4fter\n\nUse be4fter context to resume the active task. See .agents/skills/be4fter/SKILL.md for the project workflow. Review the blueprint and its verification commands with the user before recording approval. Run before and after around task edits, then check and report against the approved requirements. Ask before applying a checkpoint restore.\n<!-- be4fter:end -->\n";
 
 fn append_section(path: &Path, markers: &[&str], section: &str) -> Result<()> {
     ordinary_path(path)?;
@@ -259,10 +310,24 @@ fn append_section(path: &Path, markers: &[&str], section: &str) -> Result<()> {
     Ok(())
 }
 
+pub(crate) const CLAUDE_SKILL: &[u8] = b"---\nname: be4fter\ndescription: Resume project work and check release readiness with the Be4fter CLI.\n---\n\nRead the project's `.agents/skills/be4fter/SKILL.md` and follow its instructions, starting with `be4fter context`.\n";
+
 fn import_agent_instructions(file: &str) -> Result<()> {
     let path = Path::new(file);
     if path.is_file() && path.canonicalize()? == Path::new("AGENTS.md").canonicalize()? {
         return Ok(());
+    }
+    ordinary_path(path)?;
+    let original = if path.try_exists()? {
+        fs::read_to_string(path)?
+    } else {
+        String::new()
+    };
+    if !original
+        .lines()
+        .any(|line| matches!(line, "@AGENTS.md" | "@./AGENTS.md"))
+    {
+        write(&format!("local/owned-{file}.json"), &original)?;
     }
     append_section(path, &["@AGENTS.md", "@./AGENTS.md"], "@AGENTS.md\n")
 }
@@ -318,10 +383,7 @@ pub fn init(goal: Option<&str>, mode: Option<&str>, agents: &[&str]) -> Result<(
     append_section(Path::new("AGENTS.md"), &[MARKER], INSTRUCTIONS)?;
     if agents.contains(&"claude") {
         import_agent_instructions("CLAUDE.md")?;
-        seed_file(
-            ".claude/skills/be4fter/SKILL.md",
-            b"---\nname: be4fter\ndescription: Resume project work and check release readiness with the Be4fter CLI.\n---\n\nRead the project's `.agents/skills/be4fter/SKILL.md` and follow its instructions, starting with `be4fter context`.\n",
-        )?;
+        seed_file(".claude/skills/be4fter/SKILL.md", CLAUDE_SKILL)?;
     }
     if agents.contains(&"gemini") {
         import_agent_instructions("GEMINI.md")?;

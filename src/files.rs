@@ -78,6 +78,7 @@ pub fn excluded(name: &str) -> bool {
             p.as_str(),
             ".git"
                 | ".be4fter"
+                | ".be4fter-retired"
                 | "node_modules"
                 | "target"
                 | "dist"

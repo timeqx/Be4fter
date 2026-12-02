@@ -291,6 +291,85 @@ fn selective_restore_protects_neighboring_changes_and_stage() {
 }
 
 #[test]
+fn milestones_archive_evidence_and_restart_as_a_draft() {
+    let r = Repo::new(false);
+    r.init();
+    let mut p = r.plan();
+    p["requirements"][0]["checks"] = json!([[env!("CARGO_BIN_EXE_be4fter"), "--version"]]);
+    r.set_plan(&p);
+    r.cli(&["approve", "Reviewed test"], 0);
+    r.cli(&["milestone", "archive"], 2);
+    r.cli(&["before", "T001"], 0);
+    r.cli(&["after", "T001"], 0);
+    let status: Value = serde_json::from_str(&r.cli(&["status", "--json"], 0)).unwrap();
+    assert_eq!(status["ready"], true);
+    assert!(r.cli(&["audit"], 0).contains("Criterion: Greet the reader"));
+    r.cli(&["milestone", "archive"], 0);
+    r.cli(&["milestone", "archive"], 0);
+    r.cli(&["milestone", "start", "../bad"], 2);
+    r.cli(&["milestone", "start", "v0.3.0"], 0);
+    assert_eq!(r.plan()["goal"], "v0.3.0");
+    assert!(r.plan()["requirements"].as_array().unwrap().is_empty());
+    assert!(r.file(".be4fter/milestones/archive-initial.json").is_file());
+    assert!(
+        r.file(".be4fter/local/milestones/archive-initial.json")
+            .is_file()
+    );
+    assert_eq!(r.get(".be4fter/approvals.json"), b"[]\n");
+}
+
+#[test]
+fn maintenance_keeps_owner_files_and_project_history() {
+    let r = Repo::new(true);
+    r.put("AGENTS.md", "Original rules\r\n");
+    r.put("CLAUDE.md", "Use these instructions");
+    r.cli(
+        &[
+            "init", "--goal", "Greet", "--agent", "claude", "--agent", "gemini",
+        ],
+        0,
+    );
+    r.cli(&["doctor"], 0);
+    assert!(r.cli(&["history", "--limit", "0"], 0).is_empty());
+    r.put("test.txt", "new");
+    assert!(r.cli(&["diff", "--stat"], 0).contains("test.txt"));
+    r.put(".agents/skills/be4fter/SKILL.md", "Owner skill");
+    assert!(r.cli(&["upgrade"], 0).contains("Preserved"));
+    r.cli(&["uninstall"], 0);
+    assert!(r.file(".be4fter/tasks.json").is_file());
+    r.cli(&["uninstall", "--apply"], 0);
+    assert!(!r.file(".be4fter").exists() && r.file(".be4fter-retired").is_dir());
+    assert_eq!(r.get("AGENTS.md"), b"Original rules\r\n");
+    assert_eq!(r.get("CLAUDE.md"), b"Use these instructions");
+    assert_eq!(r.get(".agents/skills/be4fter/SKILL.md"), b"Owner skill");
+    assert!(!r.file("GEMINI.md").exists());
+}
+
+#[test]
+fn check_output_is_bounded_and_script_changes_are_visible() {
+    let r = Repo::new(false);
+    r.init();
+    r.put("check.js", "console.log('x'.repeat(10000)+'TAIL')");
+    let mut p = r.plan();
+    p["requirements"][0]["checks"] = json!([["node", "check.js"]]);
+    r.set_plan(&p);
+    r.put(
+        ".be4fter/config.json",
+        br#"{"mode":"auto","keep_checkpoints":20,"check_output_bytes":128,"check_timeout_secs":2}"#,
+    );
+    r.cli(&["approve", "Review script"], 0);
+    let result = r.cli(&["check", "--requirement", "R001"], 0);
+    assert!(result.contains("TAIL") && result.contains("[truncated]") && result.len() < 1000);
+    r.put("check.js", "setTimeout(()=>{},60000)");
+    let started = std::time::Instant::now();
+    let result = r.cli(&["check", "--requirement", "R001"], 1);
+    assert!(
+        result.contains("timed out") && result.contains("approved check input changed: check.js")
+    );
+    assert!(started.elapsed().as_secs() < 20);
+}
+
+#[test]
 fn scoped_command_evidence_tracks_real_exits_and_source_changes() {
     let r = Repo::new(false);
     r.put("AGENTS.md", "Owner rules\r\n");

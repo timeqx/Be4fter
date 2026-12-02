@@ -48,12 +48,12 @@ fn points() -> Result<Vec<Point>> {
     Ok(rows)
 }
 
-pub fn history() -> Result<()> {
+pub fn history(limit: usize) -> Result<()> {
     let rows = points()?;
     if rows.is_empty() {
         println!("No checkpoints yet.");
     }
-    for row in rows.iter().rev() {
+    for row in rows.iter().rev().take(limit) {
         println!("{}  {}  {}", row.id, row.time, row.label);
     }
     Ok(())
@@ -166,11 +166,12 @@ pub fn baseline(keep: usize) -> Result<()> {
     Ok(())
 }
 
-pub fn diff(id: Option<&str>) -> Result<()> {
+pub fn diff(id: Option<&str>, stat: bool) -> Result<()> {
     let point = lookup(id)?;
     let current = snapshot()?;
     let data = output(git().args([
         "diff",
+        if stat { "--stat" } else { "--patch" },
         "--no-color",
         "--no-ext-diff",
         "--no-textconv",

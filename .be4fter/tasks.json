@@ -46,5 +46,13 @@
       "R001"
     ],
     "status": "done"
+  },
+  {
+    "id": "T007",
+    "title": "Implement the v0.3 long-term project roadmap",
+    "requirements": [
+      "R001"
+    ],
+    "status": "done"
   }
 ]

@@ -29,6 +29,16 @@ Use `remember T001 "Last action, relevant file or unresolved issue"` for a task-
 
 Use `restore cp-001 --file src/file.rs --preview` for one file, or pass a directory. After reviewing the listed paths, repeat the same selection with `--apply`. Other working files and the Git index are preserved.
 
+## Long-term projects (v0.3)
+
+Run `milestone archive` after all requirements pass. The archive retains the blueprint, tasks, configuration and approvals in `.be4fter/milestones/`. Verification details and handoff notes stay under `.be4fter/local/milestones/`. Then run `milestone start v0.3.0` to open a fresh draft. If a transition is interrupted, repeat the same start command.
+
+Use `audit` to inspect each criterion, configured checks and evidence with the agent skill. `status --json` emits schema version 1, task states, requirement results and release readiness. `history --limit 5`, `diff --stat` and `report --compact` reduce output for long sessions.
+
+Set `check_timeout_secs` (default 300) and `check_output_bytes` (default 8192 per command, split between stdout and stderr) in `.be4fter/config.json`. Logs retain the tail. A timeout fails the check. Check execution warns when local files named by command arguments or the npm package manifest change after approval. Review indirect dependencies separately.
+
+`doctor` checks the plan, local command approval and shared installation. `upgrade` refreshes a stock skill and preserves custom instructions. `uninstall` previews removal. With `--apply`, it detaches stock integrations and moves the project state into an ignored `.be4fter-retired/` backup. Legacy Claude/Gemini imports with unknown ownership stay in place. Git recovery refs remain available.
+
 ## Everyday commands
 
 | Command | Effect |
@@ -77,7 +87,7 @@ npm run test:package
 
 The package test installs the generated tarball offline and exercises the greeting example through the installed npm command. The CI matrix builds and tests x64 and ARM64 on Windows, macOS and Linux. It collects six standalone binaries and assembles a single npm tarball with a platform-selecting launcher. The workflow produces downloadable artifacts. Registry publication and public releases are separate maintainer actions.
 
-The greeting fixture measured 83 tokens for the persistent agent instructions, 362 for the installed skill, 51 for status and 64 for current task context with the `o200k_base` tokenizer. These counts cover the text emitted for that fixture. Actual agent context also depends on the client and the project text. Be4fter itself makes zero model calls and starts no background service.
+The greeting fixture measured 83 tokens for the persistent agent instructions, 446 for the installed skill, 51 for status and 64 for current task context with the `o200k_base` tokenizer. These counts cover the text emitted for that fixture. Actual agent context also depends on the client and the project text. Be4fter itself makes zero model calls and starts no background service.
 
 Reproduce the measurement after a release build. On Windows append `.exe` to the binary path.
 

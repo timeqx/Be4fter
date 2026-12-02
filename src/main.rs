@@ -1,6 +1,9 @@
 mod checkpoint;
 mod files;
+mod maintenance;
+mod milestones;
 mod model;
+mod runner;
 mod storage;
 mod verify;
 
@@ -19,7 +22,7 @@ const HELP: &str = "Be4fter — local project memory and verification
   remember TASK TEXT | context [TASK]
   restore ID --file PATH [--preview|--apply]
   check --requirement ID | check --stale
-  plan                          Show draft, linked tasks and check commands
+  milestone archive | milestone start NAME\n  audit | status --json | report --compact | history --limit N | diff [ID] --stat\n  doctor | upgrade | uninstall [--preview|--apply]\n  plan                          Show draft, linked tasks and check commands
   approve REASON                Record a reviewed blueprint revision
   decide TEXT                   Record a project decision
   status | next | context       Show progress or the next task
@@ -189,9 +192,24 @@ fn run() -> Result<bool> {
     }
     let init = args[0] == "init";
     storage::locate(init)?;
-    let _lock = storage::lock(init)?;
+    let (_checkout_lock, project_lock) = storage::lock(init)?;
+    if let ["milestone", "start", name] = args.as_slice() {
+        milestones::start(name)?;
+        return Ok(true);
+    }
+    ensure!(
+        !milestones::pending()?,
+        "interrupted milestone transition; repeat milestone start with the same name"
+    );
     if init {
         initialize(&args[1..])?;
+        return Ok(true);
+    }
+    if matches!(
+        args.as_slice(),
+        ["uninstall"] | ["uninstall", "--preview"] | ["uninstall", "--apply"]
+    ) {
+        maintenance::uninstall(args.get(1) == Some(&"--apply"), project_lock)?;
         return Ok(true);
     }
     let mut p = Project::load()?;
@@ -281,6 +299,14 @@ fn run() -> Result<bool> {
             storage::decision(text, None)?;
             println!("Decision recorded.");
         }
+        ["doctor"] => return maintenance::doctor(&p),
+        ["upgrade"] => maintenance::upgrade()?,
+        ["milestone", "archive"] => milestones::archive(&p)?,
+        ["status", "--json"] => verify::json_status(&p)?,
+        ["report", "--compact"] => {
+            verify::report(&p, false)?;
+        }
+        ["audit"] => verify::audit(&p)?,
         ["status"] => {
             verify::report(&p, false)?;
         }
@@ -352,10 +378,13 @@ fn run() -> Result<bool> {
             }
             println!("{id} done. See status for requirement verification.");
         }
-        ["history"] => checkpoint::history()?,
+        ["history"] => checkpoint::history(usize::MAX)?,
         ["checkpoint", label] => checkpoint::checkpoint(label, p.config.keep_checkpoints)?,
-        ["diff"] => checkpoint::diff(None)?,
-        ["diff", id] => checkpoint::diff(Some(id))?,
+        ["history", "--limit", n] => checkpoint::history(n.parse()?)?,
+        ["diff", "--stat"] => checkpoint::diff(None, true)?,
+        ["diff", id, "--stat"] => checkpoint::diff(Some(id), true)?,
+        ["diff"] => checkpoint::diff(None, false)?,
+        ["diff", id] => checkpoint::diff(Some(id), false)?,
         ["restore", id, opts @ ..] => {
             let mut selected = None;
             let mut apply = None;
