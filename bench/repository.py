@@ -10,6 +10,13 @@ import time
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("source", type=Path)
 parser.add_argument("binary", type=Path)
+parser.add_argument(
+    "--follow-up",
+    metavar="REV",
+    action="append",
+    default=[],
+    help="recheck persisted evidence across later revisions in the disposable clone",
+)
 args = parser.parse_args()
 source = args.source.resolve(strict=True)
 binary = args.binary.resolve(strict=True)
@@ -44,11 +51,14 @@ with tempfile.TemporaryDirectory(prefix="be4fter-repo-bench-") as tmp:
     paths = git(tree, "ls-files", "-z").split(b"\0")[:-1]
     result = {"commit": sha, "tracked_files": len(paths), "seconds": {}}
 
-    def timed(label, *argv):
-        before = time.monotonic()
-        out = subprocess.check_output(
+    def cli(*argv):
+        return subprocess.check_output(
             [str(binary), *argv], cwd=tree, text=True, encoding="utf-8"
         )
+
+    def timed(label, *argv):
+        before = time.monotonic()
+        out = cli(*argv)
         result["seconds"][label] = round(time.monotonic() - before, 3)
         return out
 
@@ -100,4 +110,39 @@ with tempfile.TemporaryDirectory(prefix="be4fter-repo-bench-") as tmp:
     assert (tree / ".git/index").read_bytes() == index and git(
         tree, "rev-parse", "HEAD"
     ).decode().strip() == sha
+    if args.follow_up:
+        cli("check", "--stale")
+        assert json.loads(cli("status", "--json"))["ready"]
+    for revision in args.follow_up:
+        commit = (
+            git(
+                tree,
+                "rev-parse",
+                "--verify",
+                "--end-of-options",
+                revision + "^{commit}",
+            )
+            .decode()
+            .strip()
+        )
+        if git(tree, "ls-tree", commit, "--", ".be4fter"):
+            parser.error("a follow-up revision already contains Be4fter state")
+        git(tree, "checkout", "--quiet", "--detach", commit)
+        index = (tree / ".git/index").read_bytes()
+        assert "stale R001" in cli("context")
+        cli("check", "--stale")
+        assert json.loads(cli("status", "--json"))["ready"]
+        assert "Initial project state" in cli("history")
+        assert (
+            index == (tree / ".git/index").read_bytes()
+            and neighbor.read_text() == "keep this addition"
+        )
+        result.setdefault("reverified", []).append(
+            {
+                "commit": commit,
+                "date": git(tree, "show", "-s", "--format=%cs", commit)
+                .decode()
+                .strip(),
+            }
+        )
     print(json.dumps(result))

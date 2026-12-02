@@ -34,6 +34,34 @@ impl Sources {
         let mut hash = Sha256::new();
         hash.update(revision.to_string());
         hash.update(serde_json::to_vec(req)?);
+        if req.sensitive {
+            hash.update(serde_json::to_vec(&crate::storage::requirement_scripts(
+                req,
+            )?)?);
+        }
+        if req.inputs.is_empty() && self.paths.len() >= 512 && self.hashes.is_empty() {
+            let workers = std::thread::available_parallelism()
+                .map_or(1, usize::from)
+                .min(8);
+            std::thread::scope(|scope| -> Result<()> {
+                let mut handles = Vec::new();
+                for part in self.paths.chunks(self.paths.len().div_ceil(workers)) {
+                    handles.push(scope.spawn(|| {
+                        part.iter()
+                            .map(|path| Ok((path.clone(), file_hash(path)?)))
+                            .collect::<Result<Vec<_>>>()
+                    }));
+                }
+                for worker in handles {
+                    self.hashes.extend(
+                        worker
+                            .join()
+                            .map_err(|_| anyhow::anyhow!("file hash worker stopped"))??,
+                    );
+                }
+                Ok(())
+            })?;
+        }
         let mut matched = vec![false; req.inputs.len()];
         for p in &self.paths {
             let mut use_path = req.inputs.is_empty();
@@ -67,26 +95,34 @@ impl Sources {
     }
 }
 
-fn execute(argv: &[String], config: &crate::model::Config) -> (bool, String) {
+fn execute(argv: &[String], config: &crate::model::Config, quiet_success: bool) -> (bool, String) {
     let mut program = argv[0].as_str();
     if cfg!(windows) && program == "npm" {
         program = "npm.cmd";
     }
-    println!(
-        "Running {}",
-        serde_json::to_string(argv).unwrap_or_default()
-    );
+    if !quiet_success {
+        println!(
+            "Running {}",
+            serde_json::to_string(argv).unwrap_or_default()
+        );
+    }
     let description = format!("{argv:?}");
     match crate::runner::capture(Command::new(program).args(&argv[1..]), config) {
         Ok((passed, detail)) => {
-            println!("{detail}");
+            if !passed || !quiet_success {
+                println!("{detail}");
+            }
             (passed, format!("{description} -> {detail}"))
         }
-        Err(err) => (false, format!("{description} -> {err}")),
+        Err(err) => {
+            let detail = format!("{description} -> {err}");
+            eprintln!("{detail}");
+            (false, detail)
+        }
     }
 }
 
-pub fn run(project: &Project, ids: Option<&[String]>) -> Result<bool> {
+pub fn run(project: &Project, ids: Option<&[String]>, quiet_success: bool) -> Result<bool> {
     project.require_approved()?;
     let reqs: Vec<_> = project
         .plan
@@ -97,10 +133,14 @@ pub fn run(project: &Project, ids: Option<&[String]>) -> Result<bool> {
     if reqs.is_empty() {
         return Ok(true);
     }
-    ensure!(
-        crate::storage::checks_trusted(&project.plan)?,
+    let baseline = crate::storage::local_approval(&project.plan)?.context(
         "checks need local approval in this checkout; review the plan and its project scripts, then run be4fter approve REASON"
-    );
+    )?;
+    for req in reqs.iter().filter(|r| r.sensitive) {
+        for argv in &req.checks {
+            crate::storage::sensitive_check(argv, &baseline)?;
+        }
+    }
     crate::storage::warn_script_changes(&project.plan)?;
     let mut records: Records = read(FILE)?;
     for r in &reqs {
@@ -116,11 +156,13 @@ pub fn run(project: &Project, ids: Option<&[String]>) -> Result<bool> {
     }
     let mut passed = true;
     for (req, digest) in results {
-        let runs: Vec<_> = req
-            .checks
-            .iter()
-            .map(|argv| execute(argv, &project.config))
-            .collect();
+        let mut runs = Vec::new();
+        for argv in &req.checks {
+            if req.sensitive {
+                crate::storage::sensitive_check(argv, &baseline)?;
+            }
+            runs.push(execute(argv, &project.config, quiet_success));
+        }
         let ok = runs.iter().all(|(ok, _)| *ok);
         passed &= ok;
         records.insert(
@@ -213,7 +255,7 @@ pub fn rows(project: &Project, detailed: bool) -> Result<Vec<Row<'_>>> {
     let records: Records = read(FILE)?;
     let mut sources = None;
     let approved = project.approved();
-    let trusted = approved && crate::storage::checks_trusted(&project.plan)?;
+    let baseline = crate::storage::local_approval(&project.plan)?;
     let valid = project.validate();
     let mut rows = Vec::new();
     for r in &project.plan.requirements {
@@ -221,7 +263,18 @@ pub fn rows(project: &Project, detailed: bool) -> Result<Vec<Row<'_>>> {
         let state = match records.get(&r.id) {
             None => "unverified",
             Some(_) if !approved || valid.is_err() => "stale",
-            Some(_) if !trusted && !r.checks.is_empty() => "unverified",
+            Some(_) if baseline.is_none() && !r.checks.is_empty() => "unverified",
+            Some(_)
+                if r.sensitive
+                    && r.checks.iter().any(|argv| {
+                        baseline
+                            .as_ref()
+                            .is_none_or(|base| crate::storage::sensitive_check(argv, base).is_err())
+                    }) =>
+            {
+                details = " (sensitive check inputs need renewed approval)".into();
+                "stale"
+            }
             Some(e) => {
                 if sources.is_none() {
                     sources = Some(Sources::new()?);

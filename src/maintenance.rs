@@ -61,7 +61,10 @@ fn read_file(name: &str) -> Result<Option<String>> {
 fn known_skill(text: &str) -> bool {
     let normalized = text.replace("\r\n", "\n");
     normalized == SKILL.replace("\r\n", "\n")
-        || format!("{:x}", Sha256::digest(normalized.as_bytes())) == OLD_SKILL
+        || matches!(
+            format!("{:x}", Sha256::digest(normalized.as_bytes())).as_str(),
+            OLD_SKILL | "23cdde9c1d7f16c23fbdf3d4e1b28ad50fdbef49d17fa1d3fde9c5dcbbc1150c"
+        )
 }
 pub fn upgrade() -> Result<()> {
     match read_file(SHARED)? {

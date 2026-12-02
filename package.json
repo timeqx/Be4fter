@@ -1,6 +1,6 @@
 {
   "name": "be4fter",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Local project memory, recovery checkpoints and requirement verification for coding agents",
   "keywords": ["coding-agents", "git", "checkpoints", "verification", "cli", "local-first"],
   "license": "MIT",

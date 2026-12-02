@@ -70,5 +70,13 @@
       "R003"
     ],
     "status": "done"
+  },
+  {
+    "id": "T010",
+    "title": "Reduce handoff and checkpoint overhead and gate sensitive checks",
+    "requirements": [
+      "R001"
+    ],
+    "status": "done"
   }
 ]

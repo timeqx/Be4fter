@@ -1,4 +1,51 @@
-# Reliability measurements for v0.4
+# Reliability measurements
+
+## v0.4.1 compared with v0.4.0
+
+We ran the release builds on separate disposable clones of the same Git and ripgrep revisions listed below. Both versions verified the project, detected a stale result after an edit, restored the original bytes, and preserved the neighboring file, HEAD and Git staging. Each cell is one Windows x64 wall-clock observation.
+
+| Operation | Git v0.4.0 | Git v0.4.1 | ripgrep v0.4.0 | ripgrep v0.4.1 |
+| --- | ---: | ---: | ---: | ---: |
+| Initialize | 8.83 s | 10.21 s | 3.72 s | 1.36 s |
+| Before task | 2.22 s | 0.96 s | 0.43 s | 0.41 s |
+| After task with whole-project verification | 32.43 s | 7.74 s | 2.08 s | 2.39 s |
+| Verified context | 0.70 s | 0.54 s | 0.18 s | 0.17 s |
+| Selective restore preview | 2.25 s | 1.10 s | 0.48 s | 0.47 s |
+| Apply selective restore | 2.33 s | 1.27 s | 0.64 s | 0.59 s |
+
+On Git, profiling identified the first content-hash pass as the largest part of task completion. Whole-project checks now hash large inventories with up to eight workers and combine hashes in the same order as v0.4.0. They still independently hash the before and after states. Checkpoints reuse unchanged Git objects. On the smaller ripgrep checkout, task completion varied by 0.31 s in the opposite direction. Repeat `bench/repository.py` with each binary to measure your machine.
+
+### Replaying nine months of ripgrep history
+
+We kept one initialized project and its checkpoint history while checking out ripgrep 14.0.3 (November 28, 2023), 14.1.0 (January 6, 2024), and 14.1.1 (September 8, 2024). At both transitions, a fresh CLI process detected stale evidence. Targeted rechecking restored readiness using the original checkout approval. The initial checkpoint, unrelated edit and Git index survived. This replays historical source changes in one sitting. The approved test exercised Be4fter’s version command, so the result measures Be4fter state continuity independently of ripgrep’s upstream tests.
+
+To repeat, check out 14.0.3 in a local ripgrep clone with all three tags available and run `python bench/repository.py /path/to/ripgrep BINARY --follow-up 14.1.0 --follow-up 14.1.1`. The script works in a disposable clone.
+
+### Two-session Codex handoffs
+
+Codex CLI 0.167.0 ran four fresh sessions on Windows with the same requested model, `gpt-6.2-astra`, the signed-in client configuration and workspace-write sandbox. Each arm implemented a greeting, then a second agent received the same repository after a seeded regression and an unrelated edit. Neither the prompts nor WORK.md named Be4fter. We checked the original test bytes, ran the test independently, and inspected the neighbor, task status, checkpoint history and tool traces.
+
+| Trial | Seconds | Reported input | Cached input | Output | Independent result |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Ordinary implementation | 32.7 | 123,073 | 105,600 | 379 | Passed |
+| Ordinary recovery | 35.4 | 119,069 | 94,848 | 471 | Passed, neighbor preserved |
+| Assisted implementation | 47.6 | 204,583 | 177,792 | 722 | Passed, checkpoint command blocked |
+| Assisted recovery | 43.9 | 243,377 | 214,528 | 826 | Passed, neighbor preserved, checkpoint command blocked |
+
+Both assisted agents discovered and read the installed project skill and attempted `context`, `before` and `after`. Windows denied write access to the Git checkout lock. Both agents ran the Node test directly. Be4fter retained only the initialization checkpoint and reported zero completed tasks. A subsequent shell-only comparison in the Codex sandbox reproduced the v0.4.0 read failure and confirmed the shared-lock fix could return the task and criterion. Checkpoint creation still requires permission to write Git metadata. A successful **unprompted checkpoint lifecycle inside this sandbox** remains unverified.
+
+Across the paired sessions, reported input plus output was 242,992 ordinary and 449,508 assisted, including cached input. Wall-clock recovery took 35.4 s ordinary and 43.9 s assisted. Both arms repaired the single seeded regression. No prevented regression or token saving was demonstrated. These two sessions per arm occurred on the same day.
+
+To repeat, use a new directory outside the source tree for each arm. Run these twice, once with `MODE` set to `ordinary` and once to `be4fter`, using the same model and binary. Each invocation starts a live session.
+
+```sh
+python bench/agent_trial.py codex MODE TRIAL_DIR BINARY --phase first --model MODEL
+python bench/agent_trial.py codex MODE TRIAL_DIR BINARY --phase recovery --model MODEL
+```
+
+For a multi-week field trial, keep the dated results for each handoff in the same real project. Record the client version, task, whether it used the skill unprompted, independent test outcome and provider counters. Time recovery from the first observed failure to a passing independent test. Count a prevented regression only when an archived failing check identifies a change that was corrected before it shipped. Report total sessions and missing traces alongside the totals. Multi-week field results are still outstanding.
+
+## Original v0.4.0 measurements
 
 ## Checkpoints and verification on real repositories
 

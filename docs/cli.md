@@ -39,6 +39,16 @@ Set `check_timeout_secs` (default 300) and `check_output_bytes` (default 8192 pe
 
 `doctor` checks the plan, local command approval and shared installation. `upgrade` refreshes a stock skill and preserves custom instructions. `uninstall` previews removal. With `--apply`, it detaches stock integrations and moves the project state into an ignored `.be4fter-retired/` backup. Legacy Claude/Gemini imports with unknown ownership stay in place. Git recovery refs remain available.
 
+## Small fixes and large handoffs (v0.4.1)
+
+In an approved single-task quick project, run `be4fter before` to checkpoint the starting state and read the task and criterion. After editing, run `be4fter after` to verify the task, save the checkpoint, and see readiness. This takes two CLI calls. Successful command output stays in `report`; a failure prints details and keeps the task in progress. Use explicit task IDs in larger projects.
+
+Default context shows up to three blockers and three constraints, with an omission notice and a way to read the rest. A selected blocked task always shows its own reason. Use `be4fter context --full` or `be4fter context T002 --full` for full constraints, blockers and task-relevant notes. Read-only commands share existing checkout locks, including in workspaces that protect Git metadata. Checkpoints need write access to the Git worktree metadata.
+
+To require renewed local approval when a verification script changes, set `"sensitive": true` on its requirement, then review the blueprint and run `be4fter approve "reason"`. Be4fter checks eligible project-relative files named by command arguments and `package.json` for npm commands. A changed, added, or removed monitored file blocks the sensitive command. Reapproving retains the existing blueprint revision and leaves changed evidence stale until a new check passes. The setting is optional and existing requirements continue to warn. Review dependencies loaded indirectly and tools outside the repository separately.
+
+Checkpoints compare current raw Git blob IDs and file modes with the last retained checkpoint. A new point writes changed content and reuses existing objects. Be4fter reads file contents even when size and modification time are unchanged. [Benchmarks and session measurements](reliability.md)
+
 ## Everyday commands
 
 | Command | Effect |
@@ -87,7 +97,7 @@ npm run test:package
 
 The package test installs the generated tarball offline and exercises the greeting example through the installed npm command. The CI matrix builds and tests x64 and ARM64 on Windows, macOS and Linux. It collects six standalone binaries and assembles a single npm tarball with a platform-selecting launcher. The workflow produces downloadable artifacts. Registry publication and public releases are separate maintainer actions.
 
-The greeting fixture measured 83 tokens for the persistent agent instructions, 446 for the installed skill, 51 for status and 64 for current task context with the `o200k_base` tokenizer. These counts cover the text emitted for that fixture. Actual agent context also depends on the client and the project text. Be4fter itself makes zero model calls and starts no background service.
+The v0.4.1 greeting fixture measured 83 tokens for the persistent agent instructions, 293 for the installed skill, 51 for status and 64 for current task context with the `o200k_base` tokenizer. The v0.4.0 skill measured 446 tokens. These are fixture output sizes. Total agent usage is measured separately in the paired session trials. Be4fter itself makes zero model calls and starts no background service.
 
 Reproduce the measurement after a release build. On Windows append `.exe` to the binary path.
 
