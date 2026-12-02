@@ -10,15 +10,15 @@ A greeting test passes. Then someone edits the source. The task stays **100% com
 
 ![Terminal demo of the greeting passing, its verification going stale after an edit, and the tested file being recovered.](https://raw.githubusercontent.com/timeqx/Be4fter/main/docs/demo.gif)
 
-## Install v0.4.0
+## Install v0.4.1
 
 | Install with | Command |
 | --- | --- |
-| npm · Node.js 18+ | `npm install -g be4fter@0.4.0` |
-| Cargo · Rust 1.89+ | `cargo install be4fter --version 0.4.0 --locked` |
-| GitHub Packages · authenticated npm | `npm install -g @timeqx/be4fter@0.4.0 --registry=https://npm.pkg.github.com` |
+| npm · Node.js 18+ | `npm install -g be4fter@0.4.1` |
+| Cargo · Rust 1.89+ | `cargo install be4fter --version 0.4.1 --locked` |
+| GitHub Packages · authenticated npm | `npm install -g @timeqx/be4fter@0.4.1 --registry=https://npm.pkg.github.com` |
 
-Run `be4fter --version` to confirm. Standalone downloads cover Windows, macOS, and Linux (glibc) on x64 and ARM64. Be4fter makes no model calls and runs without a server. Git enables checkpoints and recovery. [Binaries and checksums](https://github.com/timeqx/Be4fter/releases/tag/v0.4.0) · [GitHub Packages sign-in](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-npm-registry#authenticating-to-github-packages)
+Run `be4fter --version` to confirm. Standalone downloads cover Windows, macOS, and Linux (glibc) on x64 and ARM64. Be4fter makes no model calls and runs without a server. Git enables checkpoints and recovery. [Binaries and checksums](https://github.com/timeqx/Be4fter/releases/tag/v0.4.1) · [GitHub Packages sign-in](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-npm-registry#authenticating-to-github-packages)
 
 ## Try it in your project
 

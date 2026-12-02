@@ -1,4 +1,5 @@
 name: Test and package
+run-name: ${{ inputs.verified_run_id && format('Publish {0} from run {1}', inputs.github_packages_version, inputs.verified_run_id) || github.event.pull_request.title || github.event.head_commit.message || 'Test and package' }}
 on:
   push:
   pull_request:
@@ -8,12 +9,17 @@ on:
         description: "Publish this exact version to GitHub Packages after verification on main (leave blank for CI only)"
         type: string
         required: false
+      verified_run_id:
+        description: "Reuse the verified artifacts of this successful main push"
+        type: string
+        required: false
 
 permissions:
   contents: read
 
 jobs:
   native:
+    if: ${{ !inputs.verified_run_id }}
     strategy:
       fail-fast: false
       matrix:
@@ -56,6 +62,7 @@ jobs:
           path: npm/native
       - name: Package the Rust crate and check its installed version
         run: |
+          python3 -B tests/test_publish.py
           version=$(node -p "require('./package.json').version")
           cargo package --locked
           cargo install --locked --offline --path "target/package/be4fter-$version" --root "$RUNNER_TEMP/cargo-install"
@@ -89,16 +96,32 @@ jobs:
           if-no-files-found: error
 
   publish-github:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.github_packages_version != ''
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.github_packages_version != '' && (needs.package.result == 'success' || (needs.package.result == 'skipped' && inputs.verified_run_id != '')) }}
     needs: package
+    concurrency: be4fter-github-packages
     runs-on: ubuntu-latest
     permissions:
+      actions: read
       contents: read
       packages: write
     steps:
+      - name: Confirm the source was verified on this main commit
+        if: inputs.verified_run_id != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE: ${{ inputs.verified_run_id }}
+        run: |
+          [[ "$SOURCE" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE" | jq -e \
+            --arg sha "$GITHUB_SHA" --arg repo "$GITHUB_REPOSITORY" \
+            '.path == ".github/workflows/build.yml" and .event == "push" and
+             .head_repository.full_name == $repo and .head_branch == "main" and
+             .head_sha == $sha and .conclusion == "success"'
       - uses: actions/download-artifact@v4
         with:
           name: be4fter-github-packages
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.verified_run_id || github.run_id }}
       - uses: actions/setup-node@v4
         with:
           node-version: 22
