@@ -6,6 +6,8 @@ rust-version = "1.89"
 description = "Local project memory, Git checkpoints and evidence-based release checks for coding agents"
 license = "MIT"
 repository = "https://github.com/timeqx/Be4fter"
+keywords = ["coding-agents", "git", "checkpoints", "verification", "cli"]
+categories = ["development-tools", "command-line-utilities"]
 include = ["src/**", "skills/be4fter/SKILL.md", "tests/lifecycle.rs", "examples/greeting/**", "README.md", "LICENSE", "Cargo.toml", "Cargo.lock"]
 
 [dependencies]

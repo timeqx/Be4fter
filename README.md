@@ -1,54 +1,64 @@
-# <img src="docs/mark.svg" width="38" height="38" alt=""> Be4fter
+# Be4fter
 
-[![Published npm version](https://img.shields.io/npm/v/be4fter?color=32735c)](https://www.npmjs.com/package/be4fter) [![Published crates.io version](https://img.shields.io/crates/v/be4fter?color=32735c)](https://crates.io/crates/be4fter) [![Build and test status on main](https://github.com/timeqx/Be4fter/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/timeqx/Be4fter/actions/workflows/build.yml?query=branch%3Amain) [![MIT license](https://img.shields.io/badge/license-MIT-4a7162)](LICENSE)
+**Give your next coding session a place to start.** Be4fter is a local CLI for coding agents. It keeps the approved goal, the task in progress, and the evidence that each requirement works. When you switch agents or return a week later, run `be4fter context` to pick up the thread.
 
-**Local project memory for AI coding agents.** Run `be4fter context` when a new session starts. It shows the approved goal, the current task and the criterion that task must meet. Later, if a code change invalidates a passing check, Be4fter flags the evidence as stale.
+[![npm version](https://img.shields.io/npm/v/be4fter?color=32735c)](https://www.npmjs.com/package/be4fter) [![crates.io version](https://img.shields.io/crates/v/be4fter?color=32735c)](https://crates.io/crates/be4fter) [![Build and test status](https://github.com/timeqx/Be4fter/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/timeqx/Be4fter/actions/workflows/build.yml?query=branch%3Amain) [![MIT license](https://img.shields.io/badge/license-MIT-4a7162)](https://github.com/timeqx/Be4fter/blob/main/LICENSE)
 
-Be4fter runs on your machine. It makes zero model calls and needs no server. Codex, OpenCode, Cursor and GitHub Copilot's coding agent can use the shared project instructions. Claude Code and Gemini CLI have dedicated setup options. [Setup and tested clients](docs/agent-compatibility.md)
+## Watch a finished task lose its passing check
 
-## Install
+A greeting test passes. Then someone edits the source. The task stays **100% complete**, but verified requirements drop to **0/1**. In 14 seconds, the recording shows how to spot the stale result, preview a recovery, and get back to the tested file.
+
+![Terminal demo of the greeting passing, its verification going stale after an edit, and the tested file being recovered.](https://raw.githubusercontent.com/timeqx/Be4fter/main/docs/demo.gif)
+
+## Install v0.4.0
 
 | Install with | Command |
 | --- | --- |
-| npm (Node.js 18+) | `npm install -g be4fter@latest` |
-| Cargo (Rust 1.89+) | `cargo install be4fter --locked` |
-| GitHub Packages (authenticated npm) | `npm install -g @timeqx/be4fter@latest --registry=https://npm.pkg.github.com` |
+| npm · Node.js 18+ | `npm install -g be4fter@0.4.0` |
+| Cargo · Rust 1.89+ | `cargo install be4fter --version 0.4.0 --locked` |
+| GitHub Packages · authenticated npm | `npm install -g @timeqx/be4fter@0.4.0 --registry=https://npm.pkg.github.com` |
 
-Run the same command again to update. For GitHub Packages, sign in to its registry with a GitHub personal access token (classic) that has `read:packages`. [GitHub Packages authentication](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-npm-registry#authenticating-to-github-packages)
+Run `be4fter --version` to confirm. Standalone downloads cover Windows, macOS, and Linux (glibc) on x64 and ARM64. Be4fter makes no model calls and runs without a server. Git enables checkpoints and recovery. [Binaries and checksums](https://github.com/timeqx/Be4fter/releases/tag/v0.4.0) · [GitHub Packages sign-in](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-npm-registry#authenticating-to-github-packages)
 
-Run `be4fter --version` to check the installation. For a one-time setup with npm, run `npx be4fter init`. Standalone executables are available for Windows, macOS and Linux (glibc), on x64 and ARM64. Git enables checkpoints and recovery. [Download binaries and checksums](https://github.com/timeqx/Be4fter/releases/latest)
+## Try it in your project
 
-## See a passing check go stale
-
-In this 14-second recording, a greeting passes its test. An edit leaves the task **100% complete** but drops verified requirements to **0/1**. The developer previews a restore and recovers the tested file.
-
-![Terminal recording of the greeting test passing, its evidence becoming stale after an edit, and a checkpoint restoring the verified file.](https://raw.githubusercontent.com/timeqx/Be4fter/main/docs/demo.gif)
-
-## Start a project
-
-Run these commands in the project you want to track. Replace the example goal with one of your own.
+From your Git repository, give the first task an observable outcome.
 
 ```sh
 be4fter init --goal "Greet the reader by name"
 be4fter plan
 ```
 
-This creates a draft requirement and a linked task, installs the project skill and preserves existing `AGENTS.md` instructions. Inspect the criterion and any check commands before approving them. The greeting fixture includes a runnable Node test and the blueprint that maps it to the requirement. [Try the worked example](docs/cli.md#run-the-greeting-example)
+Be4fter creates requirement `R001` and task `T001`. Set the criterion and its test command in `.be4fter/blueprint.json`, then read the plan again. Once you have reviewed the check, start the task.
 
-With v0.1.1 or newer, run `be4fter init --agent claude` to enable Claude Code's `/be4fter` skill, or `be4fter init --agent gemini` for Gemini CLI. You can repeat `--agent` to enable both in the same project.
+```sh
+be4fter approve "Reviewed the greeting criterion and test command"
+be4fter before T001
+```
 
-| When you want to… | Run |
-| --- | --- |
-| Resume in a new agent session | `be4fter context` |
-| Start work with a Git recovery point | `be4fter before T001` |
-| Finish the task and run its automated checks | `be4fter after T001` |
-| See what changed since a checkpoint | `be4fter diff cp-001` |
-| Preview recovery before touching working files | `be4fter restore cp-001 --preview` |
-| Rerun approved checks and see release readiness | `be4fter check` |
+Make the change, then run `be4fter after T001` to checkpoint the result and run its configured check. A requirement without an automated check needs a recorded human review. For a copyable blueprint and a working Node test, follow the [greeting walkthrough](https://github.com/timeqx/Be4fter/blob/main/docs/cli.md#run-the-greeting-example).
 
-On the greeting fixture, `context` produced **64 tokens** and `status` produced **51**, measured with `o200k_base`. These counts cover the command output for that example. [Reproduce the benchmark](docs/cli.md#tests-packaging-and-token-budget)
+When you open a new coding session, try asking your agent:
 
-## Project links
+> Run `be4fter context`. Tell me which task is next, what must pass, and whether the last result is still current.
 
-[Repository benchmarks and live agent results](docs/reliability.md) · [CLI reference](docs/cli.md) · [Be4fter’s own release blueprint](.be4fter/blueprint.json) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Share image](docs/social-preview.png)
+Claude Code and Gemini CLI have dedicated setup commands. Run `be4fter init --agent claude` or `be4fter init --agent gemini` in an existing project. Codex, OpenCode, Cursor, and GitHub Copilot can use the shared project instructions. [Client setup and observed support](https://github.com/timeqx/Be4fter/blob/main/docs/agent-compatibility.md)
+
+## What you can do in v0.4
+
+| When | Command | What you get |
+| --- | --- | --- |
+| Hand a task to another session | `be4fter remember T001 "Greeting lives in greet.mjs"` | A task-specific note the next session can read with `be4fter context T001`. |
+| A later edit changes tested inputs | `be4fter check --stale` | Fresh results for the affected requirements. Manual criteria identify where a reviewer is needed. |
+| One file needs to go back | `be4fter restore cp-001 --file greet.mjs --preview` | A preview for that file. Applying the selection preserves neighboring edits and the Git index. |
+| Review a release | `be4fter audit` | Each criterion alongside its checks and evidence, including gaps that still need review. |
+| Start the next milestone | `be4fter milestone archive` | The completed plan and its evidence stay available. Then `be4fter milestone start v0.5` opens a fresh draft. |
+
+**Tested on Git and ripgrep.** On Git’s 4,575 tracked files, a verified context read took **0.68 seconds** and completing a task with whole-project verification took **37.11 seconds** in one Windows x64 run. Both repositories detected an edit and restored the original file while preserving the Git index. In a separate greeting trial, OpenCode completed the full workflow and used more tokens than its ordinary session. [Measurements, commands, and limits](https://github.com/timeqx/Be4fter/blob/main/docs/reliability.md)
+
+v0.4 also tests upgrades from v0.1-format projects and protects edits made during an interrupted milestone change. [Changelog](https://github.com/timeqx/Be4fter/blob/main/CHANGELOG.md) · [CLI reference](https://github.com/timeqx/Be4fter/blob/main/docs/cli.md)
+
+## Share a real workflow
+
+Tried Be4fter with another agent or a larger repo? Open an issue with the client, OS, Be4fter version, and the commands that reproduced your result. That gives others a workflow they can verify. [Report an issue](https://github.com/timeqx/Be4fter/issues/new/choose) · [Contribute](https://github.com/timeqx/Be4fter/blob/main/CONTRIBUTING.md) · [Security](https://github.com/timeqx/Be4fter/blob/main/SECURITY.md)
 
