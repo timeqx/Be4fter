@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>The Be4fter workflow</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="assets/gsap.min.js"></script>
+</head>
+<body>
+  <main id="film" data-composition-id="reel" data-start="0" data-duration="25" data-width="1080" data-height="1920">
+    <header class="mast">
+      <h1><img src="assets/mark.svg" alt="">Be4fter</h1>
+      <span class="edition">Project log</span>
+      <p class="sub" id="chapter">Local memory for coding agents</p>
+      <div class="folio"><b>0<span id="count">0</span></b> / 05</div>
+    </header>
+    <div class="paper-stack back"></div><div class="paper-stack"></div>
+    <div id="viewport">
+      <div class="ruling"></div>
+      <div id="world" data-layout-allow-overflow="true">
+        <div class="trunk"></div><div id="travel"></div>
+        <div class="origin"><span>GOAL</span></div>
+        <div class="origin-note">Greet the reader by name.</div>
+        <div class="spark"></div>
+      </div>
+      <div id="overview"><div class="index-goal">Greet the reader by name.</div></div>
+      <div class="fold"></div>
+    </div>
+    <footer><p id="command">be4fter init --goal …</p><p id="meaning">Start with one goal.</p></footer>
+    <audio class="clip" id="score" data-start="0" data-duration="25" data-track-index="2" src="assets/score.m4a" data-volume="1"></audio>
+  </main>
+  <script>
+    const world = document.querySelector("#world");
+    const overview = document.querySelector("#overview");
+    const chapters = [
+      { y: 610, at: 1.38, title: "Plan", sub: "01 · Approve the blueprint", left: ["Requirement", "R001 · Hello, Ada!"], right: ["Task T001", "Implement greet()"], small: "Requirements & tasks" },
+      { y: 1040, at: 5.9, title: "Work", sub: "02 · Checkpoint the task", left: ["Before T001", "Save a checkpoint"], right: ["After T001", "Run the linked test"], extra: ["Dependencies", "Wait for prior tasks"], small: "Checkpoints & tests" },
+      { y: 1470, at: 10.05, title: "Verify", sub: "03 · Notice what changed", left: ["Stale evidence", "greet.mjs changed"], right: ["Recheck", "Test the edit"], extra: ["Human review", "Record evidence"], small: "Recheck or recover" },
+      { y: 1900, at: 14.38, title: "Handoff", sub: "04 · Resume in another agent", left: ["Task note", "See greet.mjs"], right: ["Decision", "Use Node’s tests"], small: "Notes & decisions" },
+      { y: 2330, at: 18.76, title: "Milestone", sub: "05 · Finish the milestone", left: ["Audit", "Inspect the evidence"], right: ["Archive", "Keep the verified plan"], extra: ["Next milestone", "Start a fresh plan"], small: "Audit & archive" }
+    ];
+    const tl = gsap.timeline({ paused: true });
+    tl.set(world, { y: 240, scale: 1 }, 0);
+    tl.set("#travel", { scaleY: 0 }, 0);
+    tl.set(".spark", { y: 180 }, 0);
+    tl.fromTo(".origin", { scale: .8 }, { scale: 1, duration: .42, ease: "back.out(1.7)" }, .03);
+
+    function caption(time, command, meaning) {
+      for (const [id, copy] of [["#command", command], ["#meaning", meaning]]) {
+        tl.to(id, { opacity: 0, duration: .08 }, time);
+        tl.set(id, { textContent: copy, y: 6 }, time + .08);
+        tl.to(id, { opacity: 1, y: 0, duration: .16 }, time + .09);
+      }
+    }
+    function leaf(side, pair) {
+      return '<div class="leaf ' + side + '"><strong>' + pair[0] + '</strong><small>' + pair[1] + '</small></div>';
+    }
+    chapters.forEach((c, i) => {
+      const station = document.createElement("div");
+      station.className = "station";
+      station.style.top = c.y + "px";
+      station.innerHTML = '<div class="tag"><span>' + c.title + '</span></div>' +
+        '<svg class="wire" viewBox="0 0 952 337" aria-hidden="true"><path pathLength="1" d="M136 124 H160 L197 76 H238"/><path pathLength="1" d="M136 124 H157 L207 183 H238"/>' +
+        (c.extra ? '<path pathLength="1" d="M136 124 H151 L185 164 V252 L216 290 H238"/>' : '') + '</svg>' +
+        leaf("l", c.left) + leaf("r", c.right) + (c.extra ? leaf("l extra", c.extra) : "") + '<div class="junction">' + (i + 1) + '<svg class="tick" viewBox="0 0 30 30" aria-hidden="true"><path pathLength="1" d="m5 15 7 7L26 5"/></svg></div>';
+      world.insertBefore(station, world.querySelector(".spark"));
+      const label = document.createElement("div");
+      label.className = "summary";
+      label.style.top = (c.y * .37 + 103 - 50) + "px";
+      label.innerHTML = "<b>" + c.title + "</b><small>" + c.small + "</small>";
+      overview.appendChild(label);
+      const node = station.querySelector(".junction");
+      if (i > 0) {
+        const prior = world.querySelectorAll(".station")[i - 1];
+        tl.to(prior.querySelectorAll(".tag, .leaf, .wire"), { opacity: 0, duration: .3 }, c.at + .12);
+      }
+      tl.to(world, { y: 495 - c.y, duration: .94, ease: "power2.inOut" }, c.at);
+      tl.set(".spark", { opacity: 1 }, c.at);
+      tl.to(".spark", { y: c.y, duration: .8, ease: "power2.inOut" }, c.at);
+      tl.to("#travel", { scaleY: (c.y - 180) / 2150, duration: .8, ease: "power2.inOut" }, c.at);
+      tl.to(".spark", { opacity: 0, duration: .16 }, c.at + .79);
+      tl.to(node, { color: "#f6efdc", borderColor: "#234b37", backgroundColor: "#234b37", scale: 1.12, duration: .17 }, c.at + .68);
+      tl.to(node, { scale: 1, duration: .27 }, c.at + .85);
+      tl.to(node.querySelector("path"), { strokeDashoffset: 0, duration: .21 }, c.at + 1.42);
+      tl.set("#count", { textContent: String(i + 1) }, c.at + .68);
+      tl.set("#chapter", { textContent: c.sub }, c.at + .57);
+      tl.to(station.querySelector(".tag"), { opacity: 1, duration: .18 }, c.at + .59);
+      station.querySelectorAll(".wire path").forEach((wire, j) => {
+        const moment = c.at + .76 + j * .36;
+        tl.to(wire, { strokeDashoffset: 0, duration: .32, ease: "power1.inOut" }, moment);
+        const card = station.querySelector([".l", ".r", ".extra"][j]);
+        tl.fromTo(card, { x: -16, scale: .99, opacity: 0 }, { opacity: 1, x: 0, scale: 1, duration: .22, ease: "power2.out" }, moment + .17);
+        tl.fromTo(card, { borderLeftColor: "#327e4d" }, { borderLeftColor: "#73997c", duration: .50 }, moment + .32);
+      });
+    });
+    caption(2.2, "be4fter plan", "Link the task to a testable requirement.");
+    caption(4.0, 'be4fter approve "Reviewed the test"', "Approve the criterion and its check.");
+    tl.set(".origin, .origin-note", { opacity: 0 }, 6.6);
+    tl.set(".origin", { opacity: 1 }, 22.70);
+    caption(6.62, "be4fter before T001", "Take a checkpoint before editing.");
+    caption(8.22, "be4fter after T001", "Passed · node --test greet.test.mjs");
+    caption(10.78, "be4fter check --stale", "Recheck the changed inputs.");
+    const recoveryCard = world.querySelectorAll(".station")[2].querySelector(".r");
+    tl.to(recoveryCard, { scale: .95, opacity: .3, duration: .12 }, 12.47);
+    tl.set(recoveryCard.querySelector("strong"), { textContent: "Restore preview" }, 12.59);
+    tl.set(recoveryCard.querySelector("small"), { textContent: "See affected files" }, 12.59);
+    tl.to(recoveryCard, { scale: 1, opacity: 1, borderLeftColor: "#25714c", duration: .19 }, 12.59);
+    caption(12.59, "be4fter restore cp-003 --preview", "Preview which file recovery would replace.");
+    caption(15.08, 'be4fter remember T001 "See greet.mjs"', "Save a handoff note.");
+    caption(16.90, "be4fter context T001", "Resume the task in another agent.");
+    caption(19.48, "be4fter audit", "Review the criteria and their evidence.");
+    caption(20.72, "be4fter milestone archive", "Archive the milestone once its checks pass.");
+    tl.to(".leaf, .wire, .tag, .origin-note", { opacity: 0, duration: .25 }, 21.98);
+    tl.to(world, { y: 103, scale: .37, duration: .85, ease: "power3.inOut" }, 22.00);
+    tl.to(".junction", { scale: 2.16, duration: .78, ease: "power2.inOut" }, 22.11);
+    tl.to(".origin", { scale: 1.70, duration: .74, ease: "power2.inOut" }, 22.11);
+    tl.to(".origin span", { scale: 1.43, duration: .74 }, 22.11);
+    tl.to(".tick", { opacity: 0, duration: .23 }, 22.18);
+    tl.to(overview, { opacity: 1, duration: .27 }, 22.69);
+    tl.set("#chapter", { textContent: "Local memory for coding agents" }, 22.65);
+    caption(22.52, "npm install -g be4fter", "Local CLI for coding agents.");
+    window.__timelines = window.__timelines || {};
+    window.__timelines.reel = tl;
+  </script>
+</body>
+</html>

@@ -1,0 +1,1 @@
+New coding session, same project. Follow one greeting through Be4fter’s plan, requirements, tasks, checkpoints and tests, then hand the next agent the evidence. https://github.com/timeqx/Be4fter

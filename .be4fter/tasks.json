@@ -86,5 +86,29 @@
       "R002"
     ],
     "status": "done"
+  },
+  {
+    "id": "T012",
+    "title": "Create a Be4fter launch film from the recorded greeting workflow",
+    "requirements": [
+      "R003"
+    ],
+    "status": "done"
+  },
+  {
+    "id": "T013",
+    "title": "Make a portrait launch reel covering the full Be4fter workflow",
+    "requirements": [
+      "R003"
+    ],
+    "status": "done"
+  },
+  {
+    "id": "T014",
+    "title": "Give the portrait reel and cover a green and cream Be4fter identity",
+    "requirements": [
+      "R003"
+    ],
+    "status": "done"
   }
 ]
