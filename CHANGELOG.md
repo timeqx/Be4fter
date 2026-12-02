@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0
+
+- Added task dependencies, blocked and reopened work, task memories, selective restore, and targeted verification.
+
 ## 0.1.1
 
 - Added opt-in Claude Code and Gemini CLI setup to new and existing Be4fter projects with `init --agent claude` and `init --agent gemini`.

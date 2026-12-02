@@ -38,5 +38,13 @@
       "R003"
     ],
     "status": "done"
+  },
+  {
+    "id": "T006",
+    "title": "Implement the v0.2 everyday usability roadmap",
+    "requirements": [
+      "R001"
+    ],
+    "status": "done"
   }
 ]

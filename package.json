@@ -1,6 +1,6 @@
 {
   "name": "be4fter",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Local project memory, recovery checkpoints and requirement verification for coding agents",
   "license": "MIT",
   "repository": { "type": "git", "url": "git+https://github.com/timeqx/Be4fter.git" },

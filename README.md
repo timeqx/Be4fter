@@ -46,7 +46,7 @@ With v0.1.1 or newer, run `be4fter init --agent claude` to enable Claude Code's 
 | Preview recovery before touching working files | `be4fter restore cp-001 --preview` |
 | Rerun approved checks and see release readiness | `be4fter check` |
 
-On the greeting fixture, `context` produced **53 tokens** and `status` produced **51**, measured with `o200k_base`. These counts cover the command output for that example. [Reproduce the benchmark](docs/cli.md#tests-packaging-and-token-budget)
+On the greeting fixture, `context` produced **64 tokens** and `status` produced **51**, measured with `o200k_base`. These counts cover the command output for that example. [Reproduce the benchmark](docs/cli.md#tests-packaging-and-token-budget)
 
 ## Project links
 

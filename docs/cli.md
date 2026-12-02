@@ -21,6 +21,14 @@ For your own projects, `init --goal "…"` seeds a single task and requirement. 
 
 From a checkout with Rust 1.89 or newer, run `cargo install --path . --locked` to install the CLI, or `cargo build --release --locked` for a standalone executable in `target/release/`. To build an npm tarball for the current platform, run `npm run build` followed by `npm pack`. Packaged binaries run without a Rust toolchain.
 
+## Task handoffs and recovery (v0.2)
+
+Use `task depend T002 T001` to make T001 a prerequisite and `task undepend T002 T001` to remove it. Only completed prerequisites unlock work. Use `task block|skip|cancel TASK REASON` and `task reopen TASK` to record changes. Skipped and cancelled tasks leave the progress denominator. Their requirements still need passing evidence. When several active tasks share a requirement, the last one to finish runs its checks.
+
+Use `remember T001 "Last action, relevant file or unresolved issue"` for a task-specific handoff and `decide "Architectural choice"` for a project decision. `context [TASK]` shows recent relevant notes, blockers and verification coverage. `check --requirement R001` checks one criterion and `check --stale` revisits only stale evidence. Both return success based on the selected requirements. A stale manual review requires fresh human evidence.
+
+Use `restore cp-001 --file src/file.rs --preview` for one file, or pass a directory. After reviewing the listed paths, repeat the same selection with `--apply`. Other working files and the Git index are preserved.
+
 ## Everyday commands
 
 | Command | Effect |
@@ -69,7 +77,7 @@ npm run test:package
 
 The package test installs the generated tarball offline and exercises the greeting example through the installed npm command. The CI matrix builds and tests x64 and ARM64 on Windows, macOS and Linux. It collects six standalone binaries and assembles a single npm tarball with a platform-selecting launcher. The workflow produces downloadable artifacts. Registry publication and public releases are separate maintainer actions.
 
-The greeting fixture measured 83 tokens for the persistent agent instructions, 362 for the installed skill, 51 for status and 53 for current task context with the `o200k_base` tokenizer. These counts cover the text emitted for that fixture. Actual agent context also depends on the client and the project text. Be4fter itself makes zero model calls and starts no background service.
+The greeting fixture measured 83 tokens for the persistent agent instructions, 362 for the installed skill, 51 for status and 64 for current task context with the `o200k_base` tokenizer. These counts cover the text emitted for that fixture. Actual agent context also depends on the client and the project text. Be4fter itself makes zero model calls and starts no background service.
 
 Reproduce the measurement after a release build. On Windows append `.exe` to the binary path.
 
